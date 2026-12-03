@@ -163,7 +163,7 @@ def test_v4_2_production_headline_metrics_pinned():
     from src.strategy import load_config as _lc
     from src.backtest import run_backtest as _rb
     cfg = _lc(PROJECT / "config/strategy_v4_2.yaml")
-    res = _rb(cfg)
+    res = _rb(cfg, end_date="2026-08-07")
     m = res.metrics
     # 三个头部承诺数字 (锚点 2026-08-07 数据窗口)
     assert abs(m["sharpe_ratio"]   - 1.6454) < 0.03, f"v4.2 Sharpe 漂移: {m['sharpe_ratio']:.4f} 期望 ~1.645"
@@ -218,7 +218,7 @@ def test_v4_3_tapered_alternative_headline_pinned():
     assert cfg.vol_taper_window == 14 and cfg.vol_taper_len == 7, \
         f"v4.3 taper 参数漂移: window={cfg.vol_taper_window} len={cfg.vol_taper_len}"
     assert cfg.ewma_factors_enabled is False, "v4.3 不应同时开 EWMA"
-    m = _rb(cfg).metrics
+    m = _rb(cfg, end_date="2026-08-07").metrics
     assert abs(m["sharpe_ratio"]  - 1.5092) < 0.03,  f"v4.3 Sharpe 漂移: {m['sharpe_ratio']:.4f} 期望 ~1.509"
     assert abs(m["annual_return"] - 0.1471) < 0.01,  f"v4.3 年化漂移: {m['annual_return']:.4%} 期望 ~14.71%"
     assert abs(m["max_drawdown"]  - 0.0584) < 0.005, f"v4.3 MaxDD 漂移: {m['max_drawdown']:.4%} 期望 ~5.84%"

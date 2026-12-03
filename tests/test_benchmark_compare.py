@@ -25,6 +25,7 @@ from src.strategy import load_config
 @pytest.fixture(scope="module")
 def full():
     cfg = load_config(PROJECT / "config/strategy_v4_1.yaml")
+    cfg.end_date = "2026-08-07"
     return _bc.compute_benchmarks(cfg)
 
 

@@ -66,6 +66,69 @@ class BacktestResult:
     metrics: dict                 # 年化、回撤、夏普、胜率等
     config: StrategyConfig        # 使用的配置（可复现）
     weekly_records: list[dict] = field(default_factory=list)  # 逐周明细
+    daily_nav_series: pd.DataFrame | None = None              # 逐日盯市净值与日粒度回撤
+
+
+def compute_daily_nav_curve(
+    nav_series: pd.DataFrame,
+    weekly_nav_index: pd.DatetimeIndex,
+    daily_nav_df: pd.DataFrame,
+    etf_names: list[str] | None = None,
+) -> pd.DataFrame:
+    """基于周频持仓权重与日频复权净值，计算逐日盯市净值与日粒度回撤曲线。
+
+    每周调仓日在持有期初扣减当周换手费，周内按各 ETF 日收益率自然漂移权重，
+    从而真实捕捉周内急跌（如周一熔断/黑天鹅）产生的日粒度最大回撤。
+    """
+    if nav_series.empty or daily_nav_df.empty:
+        return pd.DataFrame(columns=["nav", "peak", "drawdown", "daily_return"])
+
+    if etf_names is None:
+        etf_names = [c.replace("weight_", "") for c in nav_series.columns if c.startswith("weight_")]
+
+    missing = [e for e in etf_names if e not in daily_nav_df.columns]
+    if missing:
+        return pd.DataFrame(columns=["nav", "peak", "drawdown", "daily_return"])
+
+    w_dates = list(weekly_nav_index)
+    pos_map = {dt: idx for idx, dt in enumerate(w_dates)}
+    daily_rets = daily_nav_df[etf_names].sort_index().pct_change().fillna(0.0)
+
+    records = []
+    nav = 1.0
+    peak = 1.0
+
+    for dt_end, row in nav_series.iterrows():
+        idx = pos_map.get(dt_end)
+        if idx is None or idx == 0:
+            continue
+        dt_start = w_dates[idx - 1]
+        cur_w = np.array([float(row[f"weight_{e}"]) for e in etf_names], dtype=float)
+        fee_cost = float(row.get("fee_cost", 0.0))
+        nav *= (1.0 - fee_cost)
+
+        sub_days = daily_rets.loc[(daily_rets.index > dt_start) & (daily_rets.index <= dt_end)]
+        for day_dt, r_row in sub_days.iterrows():
+            r_vec = r_row.values.astype(float)
+            port_r = float(np.dot(cur_w, r_vec))
+            nav *= (1.0 + port_r)
+            peak = max(peak, nav)
+            dd = (peak - nav) / peak if peak > 0 else 0.0
+            records.append({
+                "date": day_dt,
+                "nav": nav,
+                "peak": peak,
+                "drawdown": dd,
+                "daily_return": port_r,
+            })
+            drifted = cur_w * (1.0 + r_vec)
+            s = drifted.sum()
+            if s > 0:
+                cur_w = drifted / s
+
+    if not records:
+        return pd.DataFrame(columns=["nav", "peak", "drawdown", "daily_return"])
+    return pd.DataFrame(records).set_index("date")
 
 
 def run_backtest(
@@ -73,7 +136,9 @@ def run_backtest(
     start_date: str | None = None,
     end_date: str | None = None,
     data_path: str | Path | None = None,
-    pe_path: str | Path | None = None
+    pe_path: str | Path | None = None,
+    track_weight_drift: bool = False,
+    daily_nav_path: str | Path | None = None,
 ) -> BacktestResult:
     """
     统一回测引擎。
@@ -352,7 +417,7 @@ def run_backtest(
                                 scores_vec[j] += config.pvd_w * _pvd_values[i, j]
 
         # --- 选 top_n (or softmax all-offensive) ---
-        off_scores = [(scores_vec[j], j) for j in off_idx if not np.isnan(scores_vec[j])]
+        off_scores = [(scores_vec[j], j) for j in off_idx if np.isfinite(scores_vec[j])]
         off_scores.sort(key=lambda x: x[0], reverse=True)
 
         # D5: Softmax initial selection — ALL offensive ETFs
@@ -376,7 +441,7 @@ def run_backtest(
 
                 if config.score_margin > 0 or config.dynamic_margin_sensitivity > 0 or config.snr_adaptive_enabled:
                     if gap < eff_margin:
-                        valid_last = [j for j in last_selected if j in off_idx and not np.isnan(scores_vec[j])]
+                        valid_last = [j for j in last_selected if j in off_idx and np.isfinite(scores_vec[j])]
                         if len(valid_last) == eff_top_n:
                             selected_off = valid_last
             else:
@@ -552,8 +617,10 @@ def run_backtest(
 
             selected_names = [etf_names[j] for j in selected_off] if selected_off else []
             use_static_cap = config.max_single_alloc < 1.0 and not config.dynamic_weight_cap
+            # 无有效进攻标的时（如预热首周 vol=NaN），剩余仓位全部归防御，与 rebalance_live.py 一致
+            eff_def_for_alloc = 1.0 if not selected_names else def_ratio
             alloc = allocate(
-                selected_names, def_ratio, config,
+                selected_names, eff_def_for_alloc, config,
                 etf_names=etf_names, off_idx=off_idx, def_idx=def_idx,
                 eff_hl_ratio=eff_hl_ratio,
                 off_weights=off_weights,
@@ -622,7 +689,16 @@ def run_backtest(
             record[f'weight_{etf}'] = alloc[k]
 
         weekly_records.append(record)
-        last_alloc = alloc.copy()
+        if track_weight_drift:
+            # 按本周实际收益更新自然漂移后的期末权重，避免未调仓周"免费再平衡"
+            drifted = np.array([
+                alloc[j] * (1.0 + (0.0 if np.isnan(w_rets[i, j]) else w_rets[i, j]))
+                for j in range(n_etfs)
+            ], dtype=float)
+            drifted_sum = drifted.sum()
+            last_alloc = (drifted / drifted_sum) if drifted_sum > 0 else alloc.copy()
+        else:
+            last_alloc = alloc.copy()
         last_selected = selected_off.copy()
 
     # === 6. 构建 nav_series ===
@@ -635,12 +711,40 @@ def run_backtest(
         nav_df_result, config.risk_free_rate,
         def_baseline=config.def_alloc,  # v4.2 fix: 防御周口径跟随 config.def_alloc, 不再硬编码 0.25
     )
+    metrics['weekly_max_drawdown'] = metrics['max_drawdown']
+
+    # === 7b. 日粒度盯市净值与日频最大回撤（若存在日频复权净值文件）===
+    daily_nav_series = None
+    _daily_path = None
+    if daily_nav_path is not None:
+        _daily_path = Path(daily_nav_path)
+    elif data_path is None:
+        _default_daily = project_root / 'data' / 'all_etfs_daily_nav.csv'
+        if _default_daily.exists():
+            _daily_path = _default_daily
+
+    if _daily_path is not None and _daily_path.exists():
+        _daily_df = pd.read_csv(_daily_path, index_col=0, parse_dates=True)
+        daily_nav_series = compute_daily_nav_curve(
+            nav_df_result, w_index, _daily_df, etf_names=etf_names
+        )
+        if not daily_nav_series.empty:
+            d_maxdd = float(daily_nav_series['drawdown'].max())
+            d_maxdd_dt = str(daily_nav_series['drawdown'].idxmax().date())
+            d_curdd = float(daily_nav_series['drawdown'].iloc[-1])
+            metrics['daily_max_drawdown'] = d_maxdd
+            metrics['daily_max_drawdown_date'] = d_maxdd_dt
+            metrics['daily_current_drawdown'] = d_curdd
+            metrics['daily_calmar_ratio'] = (
+                metrics['annual_return'] / d_maxdd if d_maxdd > 0 else 0.0
+            )
 
     return BacktestResult(
         nav_series=nav_df_result,
         metrics=metrics,
         config=config,
-        weekly_records=weekly_records
+        weekly_records=weekly_records,
+        daily_nav_series=daily_nav_series,
     )
 
 

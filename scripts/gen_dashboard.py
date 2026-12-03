@@ -346,10 +346,13 @@ def _build_data(cfg):
         "metrics": {
             "total_return": round(m["total_return"] * 100, 2),
             "annual_return": round(m["annual_return"] * 100, 2),
-            "max_drawdown": round(m["max_drawdown"] * 100, 2),
-            "current_drawdown": round(nav["drawdown"].iloc[-1] * 100, 2),
+            "max_drawdown": round(m.get("daily_max_drawdown", m["max_drawdown"]) * 100, 2),
+            "weekly_max_drawdown": round(m["max_drawdown"] * 100, 2),
+            "max_drawdown_granularity": "daily" if "daily_max_drawdown" in m else "weekly",
+            "max_drawdown_date": m.get("daily_max_drawdown_date", str(nav["drawdown"].idxmax().date())),
+            "current_drawdown": round(m.get("daily_current_drawdown", nav["drawdown"].iloc[-1]) * 100, 2),
             "sharpe": round(m["sharpe_ratio"], 3),
-            "calmar": round(m["calmar_ratio"], 2),
+            "calmar": round(m.get("daily_calmar_ratio", m["calmar_ratio"]), 2),
             "annual_vol": round(m["annual_volatility"] * 100, 2),
             "win_rate": round(m["win_rate"] * 100, 1),
             "defensive_weeks": m["defensive_weeks"],
@@ -362,8 +365,15 @@ def _build_data(cfg):
                    "values": [round(v, 4) for v in nav["nav"].tolist()]}
     data["defense"] = {"dates": nav_dates,
                        "ratios": [round(v * 100, 1) for v in nav["def_ratio"].tolist()]}
-    data["drawdown"] = {"dates": nav_dates,
-                        "ratios": [round(v * 100, 2) for v in nav["drawdown"].tolist()]}
+    dnav = result.daily_nav_series
+    if dnav is not None and not dnav.empty:
+        data["drawdown"] = {
+            "dates": [str(d.date()) for d in dnav.index],
+            "ratios": [round(v * 100, 2) for v in dnav["drawdown"].tolist()],
+        }
+    else:
+        data["drawdown"] = {"dates": nav_dates,
+                            "ratios": [round(v * 100, 2) for v in nav["drawdown"].tolist()]}
 
     latest = nav.iloc[-1]
     data["holdings"] = [
@@ -414,7 +424,11 @@ def _build_data(cfg):
             else:
                 base_nav = seg["nav"].iloc[0]
             sr = seg["nav"].iloc[-1] / base_nav - 1
-            sd = seg["drawdown"].max()
+            if dnav is not None and not dnav.empty:
+                dseg = dnav[dnav.index >= start]
+                sd = dseg["drawdown"].max() if len(dseg) > 0 else seg["drawdown"].max()
+            else:
+                sd = seg["drawdown"].max()
             data[f"recent_{label}"] = {
                 "start": str(seg.index[0].date()),
                 "end": str(seg.index[-1].date()),

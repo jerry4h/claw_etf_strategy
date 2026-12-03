@@ -167,7 +167,7 @@ class TestBaselineUnchanged:
         from src.backtest import run_backtest
         cfg = load_config(PROJECT / 'config/strategy_v4_3.yaml')
         assert cfg.pvd_enabled is False
-        result = run_backtest(cfg)
+        result = run_backtest(cfg, end_date='2026-08-07')
         sharpe = result.metrics['sharpe_ratio']
         # Pin to known baseline value
         assert abs(sharpe - 1.5092) < 0.03, \
@@ -188,7 +188,7 @@ class TestV45PvdProductionPin:
         from src.backtest import run_backtest
         cfg = load_config(PROJECT / 'config/strategy_v4_5_pvd.yaml')
         assert cfg.pvd_enabled is True
-        m = run_backtest(cfg).metrics
+        m = run_backtest(cfg, end_date='2026-08-07').metrics
         assert abs(m['sharpe_ratio'] - 1.6028) < 0.03, \
             f"v4.5-pvd Sharpe drift: {m['sharpe_ratio']:.4f}, expected ~1.6028"
         assert m['max_drawdown'] <= 0.061, \

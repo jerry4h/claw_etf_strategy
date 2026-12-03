@@ -71,8 +71,11 @@ LOG_FILE = ROOT / 'output' / f"refresh_log_{datetime.now().strftime('%Y%m%d')}.l
 # national_team 两个产物由 gen_dashboard 每次重写, 不列入则每次刷新后都留脏。
 # 刻意用显式文件而非目录 output/national_team: data/national_team/ 已被 .gitignore
 # 整体忽略(份额明细敏感), 目录通配会在将来新增产物时静默提交未预期的文件。
+DAILY_NAV_FILE = DATA_DIR / 'all_etfs_daily_nav.csv'
+
 GIT_PATHS = [
     'data/all_etfs_nav_latest.csv',
+    'data/all_etfs_daily_nav.csv',
     'data/experiments/tushare_cache',
     'index.html',
     'dashboard/data.json',
@@ -251,6 +254,8 @@ def step1_update_nav(force: bool):
 
 
 def step2_update_cache():
+        _, _msg2b = step2b_update_daily_nav()
+        log(f'  [Step 2b] {_msg2b}')
     """5 只资产池 ETF 的 fund_daily 日频缓存增量补齐（追加写，不重写既有行）。
     返回 (added_dict, detail)。"""
     cap_str = end_cap().strftime('%Y%m%d')
@@ -286,6 +291,45 @@ def step2_update_cache():
         log(f"  {name}({tag}): 追加 {len(new)} 行 → {new['trade_date'].max()}")
     total = sum(added.values())
     return added, f"共追加 {total} 行（{sum(1 for v in added.values() if v > 0)}/{len(added)} 个文件有增量）"
+
+
+
+
+def step2b_update_daily_nav():
+    """增量补齐 data/all_etfs_daily_nav.csv（复权日频净值，供日粒度 MaxDD 计算）。"""
+    if not DAILY_NAV_FILE.exists():
+        return 0, '日频复权文件不存在，跳过'
+    old = pd.read_csv(DAILY_NAV_FILE, index_col=0, parse_dates=True)
+    last_dt = old.index.max()
+    cap_dt = end_cap()
+    if last_dt.date() >= cap_dt.date():
+        return 0, f'日频复权净值已最新（{last_dt:%Y-%m-%d}），跳过'
+    pro = init_tushare()
+    start_str = (last_dt - timedelta(days=10)).strftime('%Y%m%d')
+    cap_str = cap_dt.strftime('%Y%m%d')
+    new_cols = {}
+    for name, tag in _ETF_CACHE_CODE_MAP.items():
+        ts_code = f'{tag[:6]}.{tag[6:]}'
+        fd = pro.fund_daily(ts_code=ts_code, start_date=start_str, end_date=cap_str)
+        fa = pro.fund_adj(ts_code=ts_code, start_date=start_str, end_date=cap_str)
+        if fd is None or len(fd) == 0 or fa is None or len(fa) == 0:
+            raise StepError(EXIT_DATA, f'日频复权更新失败: {name}({ts_code}) 缺少 fund_daily/fund_adj')
+        m = pd.merge(fd[['trade_date', 'close']], fa[['trade_date', 'adj_factor']], on='trade_date', how='left')
+        m = m.sort_values('trade_date')
+        m['adj_factor'] = m['adj_factor'].ffill().bfill()
+        m['date'] = pd.to_datetime(m['trade_date'], format='%Y%m%d')
+        m = m.set_index('date')
+        adj_s = m['close'] * m['adj_factor']
+        anchor_adj = adj_s.loc[:last_dt].iloc[-1]
+        ratio = float(old.loc[last_dt, name]) / float(anchor_adj)
+        new_cols[name] = adj_s.loc[adj_s.index > last_dt] * ratio
+    inc = pd.DataFrame(new_cols).sort_index()
+    if inc.empty:
+        return 0, '日频复权净值无新增交易日'
+    combined = pd.concat([old, inc]).sort_index()
+    combined = combined[~combined.index.duplicated(keep='last')].ffill()
+    combined.to_csv(DAILY_NAV_FILE)
+    return len(inc), f'日频复权净值追加 {len(inc)} 天 → {combined.index.max():%Y-%m-%d}'
 
 
 def _step2_5_national_team_share() -> str:

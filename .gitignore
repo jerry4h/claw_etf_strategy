@@ -37,6 +37,7 @@ ROBUSTNESS_REPORT.md
 # Data files: only track the latest CSV
 data/*.csv
 !data/all_etfs_nav_latest.csv
+!data/all_etfs_daily_nav.csv
 !data/300etf_pe_percentile_weekly.csv
 
 # 实验性替换数据集/原始抓取 (sp500_swap/溢价 E1 等), 由 _exp_ 脚本再生

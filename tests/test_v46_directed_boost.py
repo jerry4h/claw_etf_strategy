@@ -129,7 +129,7 @@ class TestV46ProductionPin:
         """
         from src.backtest import run_backtest
         cfg = load_config(PROJECT / 'config/strategy_v4_6.yaml')
-        m = run_backtest(cfg).metrics
+        m = run_backtest(cfg, end_date='2026-08-07').metrics
         assert abs(m['sharpe_ratio'] - 1.6094) < 0.03, \
             f"v4.6 Sharpe drift: {m['sharpe_ratio']:.4f}, expected ~1.6094"
         assert m['max_drawdown'] <= 0.061, \

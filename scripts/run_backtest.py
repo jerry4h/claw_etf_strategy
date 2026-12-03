@@ -73,7 +73,10 @@ def main():
     print('=' * 60)
     print(f'  累计收益:      {m["total_return"]*100:.1f}%')
     print(f'  年化收益:      {m["annual_return"]*100:.2f}%')
-    print(f'  最大回撤:      {m["max_drawdown"]*100:.2f}%')
+    if "daily_max_drawdown" in m:
+        print(f'  最大回撤(日):  {m["daily_max_drawdown"]*100:.2f}% ({m.get("daily_max_drawdown_date", "")}) [周频: {m["max_drawdown"]*100:.2f}%]')
+    else:
+        print(f'  最大回撤:      {m["max_drawdown"]*100:.2f}%')
     print(f'  标准夏普:      {m["sharpe_ratio"]:.3f}')
     # 只有标准夏普（扣无风险利率），没有简化夏普
     print(f'  卡尔马:        {m["calmar_ratio"]:.2f}')
