@@ -367,10 +367,19 @@ def _build_data(cfg):
                        "ratios": [round(v * 100, 1) for v in nav["def_ratio"].tolist()]}
     dnav = result.daily_nav_series
     if dnav is not None and not dnav.empty:
-        data["drawdown"] = {
-            "dates": [str(d.date()) for d in dnav.index],
-            "ratios": [round(v * 100, 2) for v in dnav["drawdown"].tolist()],
-        }
+        # 按与 nav 相同的周频日期对齐，每周取该周内日粒度最大回撤（保证三图 X 轴/区间切片/悬浮联动严格对齐，
+        # 且全区间及任意子区间曲线峰值严格等于真实日粒度 MaxDD）
+        weekly_daily_max_dd = []
+        prev_dt = None
+        for dt in nav.index:
+            if prev_dt is None:
+                seg = dnav[dnav.index <= dt]
+            else:
+                seg = dnav[(dnav.index > prev_dt) & (dnav.index <= dt)]
+            val = float(seg["drawdown"].max()) if len(seg) > 0 else float(nav.loc[dt, "drawdown"])
+            weekly_daily_max_dd.append(round(val * 100, 2))
+            prev_dt = dt
+        data["drawdown"] = {"dates": nav_dates, "ratios": weekly_daily_max_dd}
     else:
         data["drawdown"] = {"dates": nav_dates,
                             "ratios": [round(v * 100, 2) for v in nav["drawdown"].tolist()]}

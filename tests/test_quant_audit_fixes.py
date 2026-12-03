@@ -94,3 +94,9 @@ class TestDailyMaxDrawdown:
         # 日粒度回撤捕捉周内急跌，必然 >= 周粒度回撤
         assert res.metrics["daily_max_drawdown"] >= res.metrics["weekly_max_drawdown"]
         assert res.metrics["daily_max_drawdown"] > 0.07  # 2026-03-23 ~8.17%
+
+    def test_dashboard_drawdown_axis_aligned_with_nav_and_matches_daily_maxdd(self):
+        import json
+        d = json.loads((PROJECT / "dashboard/data.json").read_text(encoding="utf-8"))
+        assert d["nav"]["dates"] == d["drawdown"]["dates"] == d["defense"]["dates"]
+        assert max(d["drawdown"]["ratios"]) == pytest.approx(d["metrics"]["max_drawdown"], abs=0.01)
