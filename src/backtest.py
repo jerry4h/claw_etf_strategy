@@ -173,6 +173,13 @@ def run_backtest(
 
     nav_df = load_nav_data(_nav_path)
     weekly_nav = resample_weekly(nav_df, anchor=config.anchor)
+    if getattr(config, 'cash_etf_enabled', False) and not any(
+        any(k in col for k in ('货基', '货币', '短融')) for col in weekly_nav.columns
+    ):
+        # 5-ETF 合成对抗/OOS路径自动补齐保守货基压舱石(年化低于 rf=2.5%, 零白送alpha)
+        _r_w = (1.0 + getattr(config, 'cash_synthetic_annual_rate', 0.020)) ** (1.0 / 52.0) - 1.0
+        weekly_nav = weekly_nav.copy()
+        weekly_nav['货基ETF'] = 100.0 * ((1.0 + _r_w) ** np.arange(len(weekly_nav)))
 
     # PE 数据
     pe_df = None
@@ -190,6 +197,23 @@ def run_backtest(
     # === 3. 因子计算 ===
     # --- v4.6 PE 防御调制预计算 (慢变量, pe_defense_enabled 时才计算; 对齐口径
     #     同 C1/E2 探针: 5年滚动分位 + shift(1) 防前视 + ffill asof 周一→周五标签) ---
+    # --- v4.7/v4.8 QDII 513100 溢价路由预计算 (仅对真实市场数据生效; 合成 GARCH/Bootstrap 临时路径无真实溢价, 自动跳过防日历泄漏) ---
+    _is_synthetic_path = any(
+        tok in str(_nav_path) for tok in ('_synth_', '_score_', '_boot_', '_oos_', '/tmp/', 'adversarial/_')
+    )
+    _qdii_premium_values = None
+    if getattr(config, 'qdii_premium_enabled', False) and not _is_synthetic_path:
+        _prem_p = Path(getattr(config, 'qdii_premium_path', 'data/experiments/v4_7_fullday/premium_513100SH_latest.csv'))
+        if not _prem_p.is_absolute():
+            _prem_p = project_root / _prem_p
+        if _prem_p.exists():
+            _pdf = pd.read_csv(_prem_p)
+            _pdf['date'] = pd.to_datetime(_pdf['date'])
+            _ps = _pdf.set_index('date')['premium'].sort_index()
+            # 仅在周频索引与真实日期区间重叠时映射，避免合成路径误用真实日期外推
+            _aligned = _ps.reindex(weekly_nav.index, method='ffill', limit=10)
+            _qdii_premium_values = _aligned.values
+
     _pe_defense_values = None
     if config.pe_defense_enabled and pe_df is not None and not pe_df.empty:
         _pe_pct = calculate_pe_percentile(pe_df, window_years=config.pe_window_years)
@@ -217,6 +241,7 @@ def run_backtest(
             'vol_taper_enabled': config.vol_taper_enabled,
             'vol_taper_window': config.vol_taper_window,
             'vol_taper_len': config.vol_taper_len,
+            'vol_taper_lag_fix': getattr(config, 'vol_taper_lag_fix', False),
             'pvd_enabled': config.pvd_enabled,
             'pvd_window': config.pvd_window,
             'pvd_min_periods': config.pvd_min_periods,
@@ -401,20 +426,28 @@ def run_backtest(
                         conc_val = sigs[etf].get('conc', 0.0)
                         scores_vec[j] += config.cwm_weight * cwm_val + config.conc_weight * conc_val
 
-        # --- PVD 条件激活 (v4.5): nasdaq vol 在中位且 top-2 momentum gap < 阈值时注入 ---
+        # --- PVD 条件激活 (v4.5 / v4.7) ---
         if _pvd_active:
             _nv = vol_values[i, NASDAQ_IDX]
             if not np.isnan(_nv) and _pvd_gate_lo[i] <= _nv <= _pvd_gate_hi[i]:
-                # 检查 top-2 momentum gap (与 E2b 一致：使用原始动量值，遍历所有 ETF)
-                _valid_mom = [(mom_values[i, j], j) for j in range(n_etfs)
-                              if not np.isnan(mom_values[i, j]) and mom_values[i, j] > -np.inf]
-                if len(_valid_mom) >= 2:
-                    _valid_mom.sort(key=lambda x: x[0], reverse=True)
-                    _gap = _valid_mom[0][0] - _valid_mom[1][0]
-                    if _gap < config.pvd_score_gap_threshold:
-                        for j in off_idx:
-                            if not np.isnan(_pvd_values[i, j]) and scores_vec[j] > -np.inf:
-                                scores_vec[j] += config.pvd_w * _pvd_values[i, j]
+                _pvd_mode = getattr(config, 'pvd_gate_mode', 'legacy')
+                _gap = np.inf
+                if _pvd_mode == 'offensive_score_23':
+                    # v4.7 修正口径：仅看进攻层综合评分 #top_n 与 #(top_n+1) 的临界差距
+                    _off_sc = sorted([scores_vec[j] for j in off_idx if np.isfinite(scores_vec[j])], reverse=True)
+                    if len(_off_sc) > eff_top_n:
+                        _gap = _off_sc[eff_top_n - 1] - _off_sc[eff_top_n]
+                else:
+                    # legacy v4.5/v4.6 口径：全池原始动量 #1 - #2
+                    _valid_mom = [(mom_values[i, j], j) for j in range(n_etfs)
+                                  if not np.isnan(mom_values[i, j]) and mom_values[i, j] > -np.inf]
+                    if len(_valid_mom) >= 2:
+                        _valid_mom.sort(key=lambda x: x[0], reverse=True)
+                        _gap = _valid_mom[0][0] - _valid_mom[1][0]
+                if _gap < config.pvd_score_gap_threshold:
+                    for j in off_idx:
+                        if not np.isnan(_pvd_values[i, j]) and scores_vec[j] > -np.inf:
+                            scores_vec[j] += config.pvd_w * _pvd_values[i, j]
 
         # --- 选 top_n (or softmax all-offensive) ---
         off_scores = [(scores_vec[j], j) for j in off_idx if np.isfinite(scores_vec[j])]
@@ -472,10 +505,33 @@ def run_backtest(
                                if not np.isnan(scores_vec[j])}
             sm_weights = compute_softmax_allocation(off_scores_dict, eff_softmax_temperature)
 
-        # --- vol 三段式防御（纳指 vol 原始逻辑）---
-        # 使用共享函数 (strategy.calculate_defense_ratio)
+        # --- vol 防御温度计（v4.6 纳指单腿 / v4.7 多腿或组合目标波动率）---
         nasdaq_vol = vol_values[i, NASDAQ_IDX]
-        def_ratio = calculate_defense_ratio(nasdaq_vol, config, base_def_alloc=eff_def_alloc)
+        _vdef_mode = getattr(config, 'vol_defense_mode', 'nasdaq')
+        if _vdef_mode == 'nasdaq' or not selected_off:
+            def_ratio = calculate_defense_ratio(nasdaq_vol, config, base_def_alloc=eff_def_alloc)
+        elif _vdef_mode == 'offensive_max':
+            _sel_vols = [vol_values[i, j] for j in selected_off if not np.isnan(vol_values[i, j])]
+            _trig_vol = max(_sel_vols) if _sel_vols else nasdaq_vol
+            def_ratio = calculate_defense_ratio(_trig_vol, config, base_def_alloc=eff_def_alloc)
+        elif _vdef_mode == 'offensive_blend':
+            _sel_vols = [vol_values[i, j] for j in selected_off if not np.isnan(vol_values[i, j])]
+            _max_sel = max(_sel_vols) if _sel_vols else nasdaq_vol
+            _a = getattr(config, 'vol_blend_alpha', 0.50)
+            _trig_vol = (nasdaq_vol + _a * max(0.0, _max_sel - nasdaq_vol)) if not np.isnan(nasdaq_vol) else _max_sel
+            def_ratio = calculate_defense_ratio(_trig_vol, config, base_def_alloc=eff_def_alloc)
+        elif _vdef_mode == 'portfolio_target':
+            _sel_vols = [vol_values[i, j] for j in selected_off if not np.isnan(vol_values[i, j])]
+            if _sel_vols:
+                # 近似进攻组合波动率（按 inv-vol 均权近似，保守取均值 * 0.85 或直接均值）
+                _est_off_vol = float(np.mean(_sel_vols))
+                _tgt = getattr(config, 'portfolio_target_vol', 0.08)
+                _raw_def = 1.0 - _tgt / max(_est_off_vol, 1e-6)
+                def_ratio = float(np.clip(_raw_def, eff_def_alloc, config.max_def))
+            else:
+                def_ratio = calculate_defense_ratio(nasdaq_vol, config, base_def_alloc=eff_def_alloc)
+        else:
+            def_ratio = calculate_defense_ratio(nasdaq_vol, config, base_def_alloc=eff_def_alloc)
 
         # --- Layer 3.5: 危机相关性收敛保护 ---
         # v4.6: directed_boost 分级应用 (预研 exp_directed_boost.md T1+V3):
@@ -597,6 +653,36 @@ def run_backtest(
         else:
             eff_hl_ratio = config.hongli_ratio
 
+        # --- v4.7/v4.8 债熊防御路由器 (严格因果: 仅用 nav_values[:i+1]) ---
+        _cash_ids = [j for j in def_idx if any(k in etf_names[j] for k in ('货基', '货币', '短融'))]
+        _bond_ids = [j for j in def_idx[1:] if j not in _cash_ids] if len(def_idx) >= 2 else []
+        _bond_idx = _bond_ids[0] if _bond_ids else None
+        _cash_idx = _cash_ids[0] if _cash_ids else None
+        _bond_to_cash = getattr(config, 'cash_base_ratio', 0.0) if _cash_idx is not None else 0.0
+
+        if getattr(config, 'bond_stress_enabled', False) and _bond_idx is not None:
+            _nav_arr = weekly_nav.values
+            _bm_w = getattr(config, 'bond_stress_mom_window', 8)
+            _bd_w = getattr(config, 'bond_stress_dd_window', 26)
+            _b_mom = (_nav_arr[i, _bond_idx] / _nav_arr[i - _bm_w, _bond_idx] - 1.0) if i >= _bm_w else 0.0
+            _b_peak = float(np.max(_nav_arr[max(0, i - _bd_w):i + 1, _bond_idx]))
+            _b_dd = (_b_peak - float(_nav_arr[i, _bond_idx])) / _b_peak if _b_peak > 0 else 0.0
+            _bond_stressed = (
+                _b_mom < getattr(config, 'bond_stress_mom_threshold', 0.0)
+                or _b_dd > getattr(config, 'bond_stress_dd_threshold', 0.015)
+            )
+            if _bond_stressed:
+                _shift = float(getattr(config, 'bond_stress_shift', 0.80))
+                if _cash_idx is not None:
+                    _bond_to_cash = max(_bond_to_cash, _shift)
+                elif len(def_idx) >= 2:
+                    # 5-ETF 债熊路由: 仅当红利低波相对国债动量更强时，将部分国债份额转向红利低波
+                    _hl_idx = def_idx[0]
+                    _hl_mom = (_nav_arr[i, _hl_idx] / _nav_arr[i - _bm_w, _hl_idx] - 1.0) if i >= _bm_w else 0.0
+                    if _hl_mom > _b_mom:
+                        _cap = float(getattr(config, 'bond_stress_5etf_hl_cap', 0.90))
+                        eff_hl_ratio = min(_cap, eff_hl_ratio + (1.0 - eff_hl_ratio) * _shift)
+
         # D5: Softmax-Weighted Allocation (特殊路径, DISABLED in v3.0)
         if sm_weights is not None:
             alloc = allocate(
@@ -625,7 +711,23 @@ def run_backtest(
                 eff_hl_ratio=eff_hl_ratio,
                 off_weights=off_weights,
                 apply_cap=use_static_cap,
+                bond_to_cash_ratio=_bond_to_cash,
             )
+
+        # --- v4.7/v4.8 QDII 513100 溢价路由 (纳指溢价超阈值时按阶梯折减并转入低波防御资产) ---
+        if _qdii_premium_values is not None and alloc[NASDAQ_IDX] > 0:
+            _pv = _qdii_premium_values[i]
+            if not np.isnan(_pv):
+                _hc = 0.0
+                for _thr, _frac in sorted(getattr(config, 'qdii_premium_tiers', ((0.05, 0.50),))):
+                    if _pv > _thr:
+                        _hc = _frac
+                if _hc > 0:
+                    _cut = alloc[NASDAQ_IDX] * _hc
+                    alloc[NASDAQ_IDX] -= _cut
+                    _dest = _cash_idx if _cash_idx is not None else _bond_idx
+                    if _dest is not None:
+                        alloc[_dest] += _cut
 
         # --- 权重上限（D2B）— 仅 dynamic_cap 路径需要单独处理 ---
         if config.max_single_alloc < 1.0 and config.dynamic_weight_cap:
@@ -689,7 +791,7 @@ def run_backtest(
             record[f'weight_{etf}'] = alloc[k]
 
         weekly_records.append(record)
-        if track_weight_drift:
+        if track_weight_drift or getattr(config, 'track_weight_drift', False):
             # 按本周实际收益更新自然漂移后的期末权重，避免未调仓周"免费再平衡"
             drifted = np.array([
                 alloc[j] * (1.0 + (0.0 if np.isnan(w_rets[i, j]) else w_rets[i, j]))

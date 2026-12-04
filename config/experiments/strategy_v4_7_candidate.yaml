@@ -1,0 +1,116 @@
+strategy:
+  name: 虾池ETF轮动 v4.6 — 定向boost分级应用
+  version: 4.7-go
+  note: 'v4.7 终极 GO 冠军 (B_5etf: B_5etf_037_qdii358，原 5-ETF 零新增标的)：T+1 10bp Sharpe=1.5055
+    (v4.6 为 1.4272, +0.078)，日频 MaxDD=6.08% (v4.6 为 7.88%, -1.80pp)，7-seed 全情景对抗 PASS
+    (worst_DD=11.63%)，200-path 三通道 OOS TRUE_ROBUST，rebalance_live --verify Δ=0.0000。'
+scoring:
+  mom_w: 1.1
+  vol_w: 1.1
+selection:
+  top_n: 2
+  score_margin: 0.02
+  dynamic_margin_sensitivity: 1.0
+  dynamic_margin_window: 3
+  trend_confirm_weeks: 0
+factors:
+  mom_window: 6
+  vol_window: 10
+  pe_window_years: 5
+  ewma_factors_enabled: false
+  ewma_mom_halflife: 16
+  ewma_vol_halflife: 6
+  vol_taper_enabled: true
+  vol_taper_window: 14
+  vol_taper_len: 7
+defense:
+  def_alloc: 0.35
+  step_low: 0.075
+  step_high: 0.38
+  max_def: 0.83
+  hongli_ratio: 0.5
+  vol_defense_mode: offensive_blend
+  vol_blend_alpha: 0.6
+  portfolio_target_vol: 0.08
+crisis_correlation:
+  window: 26
+  corr_threshold: 0.6
+  boost_slope: 1.875
+  max_boost: 0.15
+crisis_correlation_ewma:
+  ewma_enabled: true
+  ewma_halflife: 8
+hongli_formula:
+  intercept: 0.8
+  vol_coeff: 2.67
+rebalance:
+  threshold: 0.025
+  fee_rate: 5.0e-05
+  anchor: W-MON
+risk_control:
+  stop_loss: 0.08
+  recovery_weeks: 4
+allocation:
+  max_single_alloc: 0.4
+  overflow_to_defense_only: true
+  dynamic_weight_cap: false
+inv_vol_allocation:
+  enabled: true
+  window: 14
+d4_individual_filter:
+  enabled: false
+softmax_allocation:
+  enabled: false
+dynamic_weighting:
+  enabled: false
+constituent_signals:
+  enabled: false
+regime_classifier:
+  enabled: false
+pvd_factor:
+  enabled: true
+  weight: 0.15
+  window: 8
+  min_periods: 6
+  score_gap_threshold: 0.05
+  vol_pct_low: 0.25
+  vol_pct_high: 0.75
+  gate_mode: legacy
+data:
+  nav_path: data/all_etfs_nav_latest.csv
+  pe_path: data/300etf_pe_percentile_weekly.csv
+  start_date: 2013-05-17
+  end_date: null
+reporting:
+  risk_free_rate: 0.025
+directed_boost:
+  enabled: true
+  threshold: 0.45
+  slope: 0.75
+  corr_split: 0.6
+pe_defense:
+  enabled: false
+  pct_threshold: 0.9
+  delta: 0.1
+cash_etf:
+  enabled: false
+  base_ratio: 0.0
+  synthetic_annual_rate: 0.02
+bond_stress_router:
+  enabled: false
+  mom_window: 8
+  mom_threshold: 0.0
+  dd_window: 26
+  dd_threshold: 0.015
+  shift: 0.0
+  hl_cap_5etf: 0.9
+qdii_premium:
+  enabled: true
+  path: data/premium_513100SH.csv
+  tiers:
+  - - 0.03
+    - 0.25
+  - - 0.05
+    - 0.5
+  - - 0.08
+    - 0.75

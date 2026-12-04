@@ -1,0 +1,822 @@
+{
+  "A_6etf": {
+    "champion_name": "A_6etf_054_qdii358",
+    "yaml_path": "/home/ubuntu/claw_etf_strategy_v47/output/experiments/v4_7_fullday/champion_A_6etf_r2.yaml",
+    "adv7": {
+      "verdict": "PASS",
+      "worst_maxdd": 0.1163,
+      "failed": []
+    },
+    "oos3_conclusion": "TRUE_ROBUST",
+    "oos3_channels": {
+      "A_held_out_magnitudes": {
+        "v4_1": {
+          "config": "v4_1",
+          "scenarios": {
+            "vol_small": {
+              "strat_sharpe": 1.1586516602748216,
+              "ew_sharpe": 1.0565250054210895,
+              "strat_maxdd": 0.0851676565940295,
+              "strat_annual": 0.10930207764973221,
+              "ew_annual": 0.11965836990320233,
+              "margin": 0.10212665485373207,
+              "beats_ew": true
+            },
+            "vol_large": {
+              "strat_sharpe": 0.7245614084240277,
+              "ew_sharpe": 0.7436462128441602,
+              "strat_maxdd": 0.11042992244749239,
+              "strat_annual": 0.08585497316693602,
+              "ew_annual": 0.11984652760587755,
+              "margin": -0.019084804420132495,
+              "beats_ew": false
+            },
+            "offense_severe": {
+              "strat_sharpe": 0.7673688896934129,
+              "ew_sharpe": 0.7231943317942228,
+              "strat_maxdd": 0.09755660276745169,
+              "strat_annual": 0.07986506471039068,
+              "ew_annual": 0.09131833945179135,
+              "margin": 0.044174557899190114,
+              "beats_ew": true
+            },
+            "offense_neutral": {
+              "strat_sharpe": 1.0863272596274756,
+              "ew_sharpe": 0.968920216087197,
+              "strat_maxdd": 0.08662155122247217,
+              "strat_annual": 0.10370736095334654,
+              "ew_annual": 0.11986681141549682,
+              "margin": 0.11740704354027853,
+              "beats_ew": true
+            },
+            "def_deep_bear": {
+              "strat_sharpe": 0.6523814792921255,
+              "ew_sharpe": 0.6807999323543816,
+              "strat_maxdd": 0.13111619121870638,
+              "strat_annual": 0.06743306068838906,
+              "ew_annual": 0.08646573187923146,
+              "margin": -0.0284184530622561,
+              "beats_ew": false
+            },
+            "def_mild_bear": {
+              "strat_sharpe": 0.9160337221756948,
+              "ew_sharpe": 0.845440950826665,
+              "strat_maxdd": 0.09370354520495248,
+              "strat_annual": 0.09086480209556491,
+              "ew_annual": 0.10543052440462075,
+              "margin": 0.07059277134902975,
+              "beats_ew": true
+            },
+            "decorr_strong": {
+              "strat_sharpe": 1.0351432416956712,
+              "ew_sharpe": 1.1271209587952034,
+              "strat_maxdd": 0.08118824120153861,
+              "strat_annual": 0.10339086698426403,
+              "ew_annual": 0.1237237212927702,
+              "margin": -0.09197771709953217,
+              "beats_ew": false
+            },
+            "corr_boost": {
+              "strat_sharpe": 1.0687575472206017,
+              "ew_sharpe": 0.8943551863884062,
+              "strat_maxdd": 0.10382291903510117,
+              "strat_annual": 0.10658995309893071,
+              "ew_annual": 0.11487735492988804,
+              "margin": 0.1744023608321955,
+              "beats_ew": true
+            },
+            "stag_severe": {
+              "strat_sharpe": 0.5470855825625387,
+              "ew_sharpe": 0.5675861766413736,
+              "strat_maxdd": 0.1316782636566889,
+              "strat_annual": 0.06467895861609319,
+              "ew_annual": 0.0912965760848814,
+              "margin": -0.020500594078834866,
+              "beats_ew": false
+            },
+            "quad_shock": {
+              "strat_sharpe": 0.31175082762388723,
+              "ew_sharpe": 0.520461763361892,
+              "strat_maxdd": 0.14803885885931561,
+              "strat_annual": 0.047911170477699105,
+              "ew_annual": 0.07865828278504616,
+              "margin": -0.20871093573800475,
+              "beats_ew": false
+            }
+          },
+          "pass_rate": 0.5,
+          "worst_maxdd": 0.14803885885931561,
+          "avg_margin": 0.014001088407566559,
+          "n": 10
+        },
+        "v4_2": {
+          "config": "v4_2",
+          "scenarios": {
+            "vol_small": {
+              "strat_sharpe": 1.1742834183727382,
+              "ew_sharpe": 1.0565250054210895,
+              "strat_maxdd": 0.07694868648430776,
+              "strat_annual": 0.11096092559129134,
+              "ew_annual": 0.11965836990320233,
+              "margin": 0.11775841295164868,
+              "beats_ew": true
+            },
+            "vol_large": {
+              "strat_sharpe": 0.7660424883867216,
+              "ew_sharpe": 0.7436462128441602,
+              "strat_maxdd": 0.11035177233054791,
+              "strat_annual": 0.08664125046896953,
+              "ew_annual": 0.11984652760587755,
+              "margin": 0.022396275542561406,
+              "beats_ew": true
+            },
+            "offense_severe": {
+              "strat_sharpe": 0.82425359639211,
+              "ew_sharpe": 0.7231943317942228,
+              "strat_maxdd": 0.09757619075392651,
+              "strat_annual": 0.08324511036618287,
+              "ew_annual": 0.09131833945179135,
+              "margin": 0.10105926459788728,
+              "beats_ew": true
+            },
+            "offense_neutral": {
+              "strat_sharpe": 1.079736377945682,
+              "ew_sharpe": 0.968920216087197,
+              "strat_maxdd": 0.08556548449585258,
+              "strat_annual": 0.10614256793290111,
+              "ew_annual": 0.11986681141549682,
+              "margin": 0.11081616185848486,
+              "beats_ew": true
+            },
+            "def_deep_bear": {
+              "strat_sharpe": 0.5500579120673452,
+              "ew_sharpe": 0.6807999323543816,
+              "strat_maxdd": 0.13111619121870607,
+              "strat_annual": 0.06587599313713466,
+              "ew_annual": 0.08646573187923146,
+              "margin": -0.1307420202870364,
+              "beats_ew": false
+            },
+            "def_mild_bear": {
+              "strat_sharpe": 0.9149303905637735,
+              "ew_sharpe": 0.845440950826665,
+              "strat_maxdd": 0.09139726976160938,
+              "strat_annual": 0.0928814325821532,
+              "ew_annual": 0.10543052440462075,
+              "margin": 0.06948943973710842,
+              "beats_ew": true
+            },
+            "decorr_strong": {
+              "strat_sharpe": 0.9928461375433765,
+              "ew_sharpe": 1.1271209587952034,
+              "strat_maxdd": 0.07403875926613918,
+              "strat_annual": 0.10171935461250325,
+              "ew_annual": 0.1237237212927702,
+              "margin": -0.13427482125182688,
+              "beats_ew": false
+            },
+            "corr_boost": {
+              "strat_sharpe": 1.0833074023292923,
+              "ew_sharpe": 0.8943551863884062,
+              "strat_maxdd": 0.10376439645499577,
+              "strat_annual": 0.10709402196848683,
+              "ew_annual": 0.11487735492988804,
+              "margin": 0.18895221594088618,
+              "beats_ew": true
+            },
+            "stag_severe": {
+              "strat_sharpe": 0.5504617959653336,
+              "ew_sharpe": 0.5675861766413736,
+              "strat_maxdd": 0.1314116629437451,
+              "strat_annual": 0.07021220369191683,
+              "ew_annual": 0.0912965760848814,
+              "margin": -0.01712438067603994,
+              "beats_ew": false
+            },
+            "quad_shock": {
+              "strat_sharpe": 0.3318520487181688,
+              "ew_sharpe": 0.520461763361892,
+              "strat_maxdd": 0.14803885885931586,
+              "strat_annual": 0.04798733655788778,
+              "ew_annual": 0.07865828278504616,
+              "margin": -0.18860971464372317,
+              "beats_ew": false
+            }
+          },
+          "pass_rate": 0.6,
+          "worst_maxdd": 0.14803885885931586,
+          "avg_margin": 0.013972083376995043,
+          "n": 10
+        }
+      },
+      "A2_regime_corr_variants": {
+        "v4_1": {
+          "config": "v4_1",
+          "scenarios": {
+            "corr_shift_075": {
+              "strat_sharpe": 1.140503804041804,
+              "ew_sharpe": 0.8255545177537248,
+              "strat_maxdd": 0.09263197456542344,
+              "strat_annual": 0.12426232423825478,
+              "ew_annual": 0.11102929639877557,
+              "margin": 0.3149492862880793,
+              "beats_ew": true
+            },
+            "corr_shift_090": {
+              "strat_sharpe": 1.2233016466046005,
+              "ew_sharpe": 0.8185358655839297,
+              "strat_maxdd": 0.08961839416323533,
+              "strat_annual": 0.13118429461436065,
+              "ew_annual": 0.11021914938725663,
+              "margin": 0.40476578102067085,
+              "beats_ew": true
+            }
+          },
+          "pass_rate": 1.0,
+          "worst_maxdd": 0.09263197456542344,
+          "avg_margin": 0.35985753365437506,
+          "n": 2
+        },
+        "v4_2": {
+          "config": "v4_2",
+          "scenarios": {
+            "corr_shift_075": {
+              "strat_sharpe": 1.118409546535141,
+              "ew_sharpe": 0.8255545177537248,
+              "strat_maxdd": 0.08997501570958014,
+              "strat_annual": 0.11436354539221405,
+              "ew_annual": 0.11102929639877557,
+              "margin": 0.2928550287814161,
+              "beats_ew": true
+            },
+            "corr_shift_090": {
+              "strat_sharpe": 1.1631747934010837,
+              "ew_sharpe": 0.8185358655839297,
+              "strat_maxdd": 0.09371862327218917,
+              "strat_annual": 0.12091104145808029,
+              "ew_annual": 0.11021914938725663,
+              "margin": 0.344638927817154,
+              "beats_ew": true
+            }
+          },
+          "pass_rate": 1.0,
+          "worst_maxdd": 0.09371862327218917,
+          "avg_margin": 0.31874697829928506,
+          "n": 2
+        }
+      },
+      "B_independent_seeds": {
+        "v4_1": {
+          "config": "v4_1",
+          "scenarios": {
+            "vol_stress": {
+              "strat_sharpe": 0.7018871645647534,
+              "ew_sharpe": 0.6840124844639411,
+              "strat_maxdd": 0.10914850989234127,
+              "strat_annual": 0.08386590557465445,
+              "ew_annual": 0.1032978997506202,
+              "margin": 0.01787468010081228,
+              "beats_ew": true
+            },
+            "offense_cooldown": {
+              "strat_sharpe": 0.801661747743507,
+              "ew_sharpe": 0.6936685093096805,
+              "strat_maxdd": 0.09706307232720836,
+              "strat_annual": 0.07952220186672565,
+              "ew_annual": 0.09171505092892951,
+              "margin": 0.10799323843382647,
+              "beats_ew": true
+            },
+            "bond_bear": {
+              "strat_sharpe": 0.7026820347647146,
+              "ew_sharpe": 0.5999706403634617,
+              "strat_maxdd": 0.09723326465172433,
+              "strat_annual": 0.0745191857379508,
+              "ew_annual": 0.08223812706056521,
+              "margin": 0.10271139440125288,
+              "beats_ew": true
+            },
+            "decorrelation": {
+              "strat_sharpe": 0.9956521775003386,
+              "ew_sharpe": 0.8974360597577902,
+              "strat_maxdd": 0.0848526845848921,
+              "strat_annual": 0.09557557879195255,
+              "ew_annual": 0.10601212007470462,
+              "margin": 0.09821611774254846,
+              "beats_ew": true
+            },
+            "stagflation": {
+              "strat_sharpe": 0.5990447616492227,
+              "ew_sharpe": 0.5683418873519478,
+              "strat_maxdd": 0.1123523907676057,
+              "strat_annual": 0.07157096240326011,
+              "ew_annual": 0.08914133536740532,
+              "margin": 0.030702874297274918,
+              "beats_ew": true
+            }
+          },
+          "pass_rate": 1.0,
+          "worst_maxdd": 0.1123523907676057,
+          "avg_margin": 0.071499660995143,
+          "n": 5
+        },
+        "v4_2": {
+          "config": "v4_2",
+          "scenarios": {
+            "vol_stress": {
+              "strat_sharpe": 0.7214914475911842,
+              "ew_sharpe": 0.6840124844639411,
+              "strat_maxdd": 0.10851235600960797,
+              "strat_annual": 0.08378054328764817,
+              "ew_annual": 0.1032978997506202,
+              "margin": 0.03747896312724308,
+              "beats_ew": true
+            },
+            "offense_cooldown": {
+              "strat_sharpe": 0.8065325915742115,
+              "ew_sharpe": 0.6936685093096805,
+              "strat_maxdd": 0.09334083343822644,
+              "strat_annual": 0.07947195219127212,
+              "ew_annual": 0.09171505092892951,
+              "margin": 0.11286408226453104,
+              "beats_ew": true
+            },
+            "bond_bear": {
+              "strat_sharpe": 0.6653876376059826,
+              "ew_sharpe": 0.5999706403634617,
+              "strat_maxdd": 0.09723326465172429,
+              "strat_annual": 0.07446761315246841,
+              "ew_annual": 0.08223812706056521,
+              "margin": 0.06541699724252092,
+              "beats_ew": true
+            },
+            "decorrelation": {
+              "strat_sharpe": 0.9882406522835896,
+              "ew_sharpe": 0.8974360597577902,
+              "strat_maxdd": 0.08548767857731614,
+              "strat_annual": 0.0947999889391622,
+              "ew_annual": 0.10601212007470462,
+              "margin": 0.09080459252579942,
+              "beats_ew": true
+            },
+            "stagflation": {
+              "strat_sharpe": 0.6200707438206929,
+              "ew_sharpe": 0.5683418873519478,
+              "strat_maxdd": 0.11205653323612562,
+              "strat_annual": 0.07237176537219292,
+              "ew_annual": 0.08914133536740532,
+              "margin": 0.051728856468745144,
+              "beats_ew": true
+            }
+          },
+          "pass_rate": 1.0,
+          "worst_maxdd": 0.11205653323612562,
+          "avg_margin": 0.07165869832576792,
+          "n": 5
+        }
+      },
+      "C_block_bootstrap": {
+        "v4_1": {
+          "config": "v4_1",
+          "n_paths": 200,
+          "block_len": 8,
+          "strat_sharpe_median": 1.0693148367713916,
+          "ew_sharpe_median": 0.8570577123601298,
+          "strat_maxdd_median": 0.09975336842861915,
+          "strat_maxdd_max": 0.22167689278282682,
+          "strat_annual_median": 0.11202035580109904,
+          "ew_annual_median": 0.11128865713362068,
+          "pass_rate": 0.875,
+          "avg_margin": 0.22516094090975688
+        },
+        "v4_2": {
+          "config": "v4_2",
+          "n_paths": 200,
+          "block_len": 8,
+          "strat_sharpe_median": 1.0708303040742149,
+          "ew_sharpe_median": 0.8570577123601298,
+          "strat_maxdd_median": 0.09754018110556324,
+          "strat_maxdd_max": 0.2191259822593858,
+          "strat_annual_median": 0.1091087599886903,
+          "ew_annual_median": 0.11128865713362068,
+          "pass_rate": 0.875,
+          "avg_margin": 0.2268151939755438
+        }
+      }
+    },
+    "verify_ok": true,
+    "verify_stdout": "============================================================\n 验证: 实时脚本 vs 引擎回测\n============================================================\n 指标       引擎         脚本         差异\n Sharpe     1.5893       1.6057       0.0164\n 年化       14.50%      14.61%       0.11pp\n DD         5.76%      5.76%       0.00pp\n 止损触发   -            0次\n\n ✅ 通过"
+  },
+  "B_5etf": {
+    "champion_name": "B_5etf_037_qdii358",
+    "yaml_path": "/home/ubuntu/claw_etf_strategy_v47/output/experiments/v4_7_fullday/champion_B_5etf_r2.yaml",
+    "adv7": {
+      "verdict": "PASS",
+      "worst_maxdd": 0.1163,
+      "failed": []
+    },
+    "oos3_conclusion": "TRUE_ROBUST",
+    "oos3_channels": {
+      "A_held_out_magnitudes": {
+        "v4_1": {
+          "config": "v4_1",
+          "scenarios": {
+            "vol_small": {
+              "strat_sharpe": 1.1586516602748216,
+              "ew_sharpe": 1.0565250054210895,
+              "strat_maxdd": 0.0851676565940295,
+              "strat_annual": 0.10930207764973221,
+              "ew_annual": 0.11965836990320233,
+              "margin": 0.10212665485373207,
+              "beats_ew": true
+            },
+            "vol_large": {
+              "strat_sharpe": 0.7245614084240277,
+              "ew_sharpe": 0.7436462128441602,
+              "strat_maxdd": 0.11042992244749239,
+              "strat_annual": 0.08585497316693602,
+              "ew_annual": 0.11984652760587755,
+              "margin": -0.019084804420132495,
+              "beats_ew": false
+            },
+            "offense_severe": {
+              "strat_sharpe": 0.7673688896934129,
+              "ew_sharpe": 0.7231943317942228,
+              "strat_maxdd": 0.09755660276745169,
+              "strat_annual": 0.07986506471039068,
+              "ew_annual": 0.09131833945179135,
+              "margin": 0.044174557899190114,
+              "beats_ew": true
+            },
+            "offense_neutral": {
+              "strat_sharpe": 1.0863272596274756,
+              "ew_sharpe": 0.968920216087197,
+              "strat_maxdd": 0.08662155122247217,
+              "strat_annual": 0.10370736095334654,
+              "ew_annual": 0.11986681141549682,
+              "margin": 0.11740704354027853,
+              "beats_ew": true
+            },
+            "def_deep_bear": {
+              "strat_sharpe": 0.6523814792921255,
+              "ew_sharpe": 0.6807999323543816,
+              "strat_maxdd": 0.13111619121870638,
+              "strat_annual": 0.06743306068838906,
+              "ew_annual": 0.08646573187923146,
+              "margin": -0.0284184530622561,
+              "beats_ew": false
+            },
+            "def_mild_bear": {
+              "strat_sharpe": 0.9160337221756948,
+              "ew_sharpe": 0.845440950826665,
+              "strat_maxdd": 0.09370354520495248,
+              "strat_annual": 0.09086480209556491,
+              "ew_annual": 0.10543052440462075,
+              "margin": 0.07059277134902975,
+              "beats_ew": true
+            },
+            "decorr_strong": {
+              "strat_sharpe": 1.0351432416956712,
+              "ew_sharpe": 1.1271209587952034,
+              "strat_maxdd": 0.08118824120153861,
+              "strat_annual": 0.10339086698426403,
+              "ew_annual": 0.1237237212927702,
+              "margin": -0.09197771709953217,
+              "beats_ew": false
+            },
+            "corr_boost": {
+              "strat_sharpe": 1.0687575472206017,
+              "ew_sharpe": 0.8943551863884062,
+              "strat_maxdd": 0.10382291903510117,
+              "strat_annual": 0.10658995309893071,
+              "ew_annual": 0.11487735492988804,
+              "margin": 0.1744023608321955,
+              "beats_ew": true
+            },
+            "stag_severe": {
+              "strat_sharpe": 0.5470855825625387,
+              "ew_sharpe": 0.5675861766413736,
+              "strat_maxdd": 0.1316782636566889,
+              "strat_annual": 0.06467895861609319,
+              "ew_annual": 0.0912965760848814,
+              "margin": -0.020500594078834866,
+              "beats_ew": false
+            },
+            "quad_shock": {
+              "strat_sharpe": 0.31175082762388723,
+              "ew_sharpe": 0.520461763361892,
+              "strat_maxdd": 0.14803885885931561,
+              "strat_annual": 0.047911170477699105,
+              "ew_annual": 0.07865828278504616,
+              "margin": -0.20871093573800475,
+              "beats_ew": false
+            }
+          },
+          "pass_rate": 0.5,
+          "worst_maxdd": 0.14803885885931561,
+          "avg_margin": 0.014001088407566559,
+          "n": 10
+        },
+        "v4_2": {
+          "config": "v4_2",
+          "scenarios": {
+            "vol_small": {
+              "strat_sharpe": 1.1743349709677877,
+              "ew_sharpe": 1.0565250054210895,
+              "strat_maxdd": 0.07764874037442288,
+              "strat_annual": 0.11084433503654179,
+              "ew_annual": 0.11965836990320233,
+              "margin": 0.1178099655466982,
+              "beats_ew": true
+            },
+            "vol_large": {
+              "strat_sharpe": 0.7597908726899609,
+              "ew_sharpe": 0.7436462128441602,
+              "strat_maxdd": 0.1103577838789222,
+              "strat_annual": 0.08619398118551125,
+              "ew_annual": 0.11984652760587755,
+              "margin": 0.016144659845800713,
+              "beats_ew": true
+            },
+            "offense_severe": {
+              "strat_sharpe": 0.8252708211432952,
+              "ew_sharpe": 0.7231943317942228,
+              "strat_maxdd": 0.09757466110872184,
+              "strat_annual": 0.08313769442285879,
+              "ew_annual": 0.09131833945179135,
+              "margin": 0.10207648934907243,
+              "beats_ew": true
+            },
+            "offense_neutral": {
+              "strat_sharpe": 1.0793312279385525,
+              "ew_sharpe": 0.968920216087197,
+              "strat_maxdd": 0.08738774078779493,
+              "strat_annual": 0.1061174601067656,
+              "ew_annual": 0.11986681141549682,
+              "margin": 0.11041101185135549,
+              "beats_ew": true
+            },
+            "def_deep_bear": {
+              "strat_sharpe": 0.6243525676334511,
+              "ew_sharpe": 0.6807999323543816,
+              "strat_maxdd": 0.13111619121870585,
+              "strat_annual": 0.06601619921031587,
+              "ew_annual": 0.08646573187923146,
+              "margin": -0.05644736472093048,
+              "beats_ew": false
+            },
+            "def_mild_bear": {
+              "strat_sharpe": 0.9158277698082361,
+              "ew_sharpe": 0.845440950826665,
+              "strat_maxdd": 0.0915745881638882,
+              "strat_annual": 0.09288835678201379,
+              "ew_annual": 0.10543052440462075,
+              "margin": 0.07038681898157106,
+              "beats_ew": true
+            },
+            "decorr_strong": {
+              "strat_sharpe": 1.0356431546590557,
+              "ew_sharpe": 1.1271209587952034,
+              "strat_maxdd": 0.07403875926613923,
+              "strat_annual": 0.10347346229314947,
+              "ew_annual": 0.1237237212927702,
+              "margin": -0.0914778041361477,
+              "beats_ew": false
+            },
+            "corr_boost": {
+              "strat_sharpe": 1.0825122684927544,
+              "ew_sharpe": 0.8943551863884062,
+              "strat_maxdd": 0.1037688981954335,
+              "strat_annual": 0.1070541152406379,
+              "ew_annual": 0.11487735492988804,
+              "margin": 0.18815708210434823,
+              "beats_ew": true
+            },
+            "stag_severe": {
+              "strat_sharpe": 0.5511346784903338,
+              "ew_sharpe": 0.5675861766413736,
+              "strat_maxdd": 0.1314321706786988,
+              "strat_annual": 0.07004787453975836,
+              "ew_annual": 0.0912965760848814,
+              "margin": -0.016451498151039745,
+              "beats_ew": false
+            },
+            "quad_shock": {
+              "strat_sharpe": 0.330935651592901,
+              "ew_sharpe": 0.520461763361892,
+              "strat_maxdd": 0.14803885885931542,
+              "strat_annual": 0.04786362961150159,
+              "ew_annual": 0.07865828278504616,
+              "margin": -0.18952611176899098,
+              "beats_ew": false
+            }
+          },
+          "pass_rate": 0.6,
+          "worst_maxdd": 0.14803885885931542,
+          "avg_margin": 0.02510832489017372,
+          "n": 10
+        }
+      },
+      "A2_regime_corr_variants": {
+        "v4_1": {
+          "config": "v4_1",
+          "scenarios": {
+            "corr_shift_075": {
+              "strat_sharpe": 1.140503804041804,
+              "ew_sharpe": 0.8255545177537248,
+              "strat_maxdd": 0.09263197456542344,
+              "strat_annual": 0.12426232423825478,
+              "ew_annual": 0.11102929639877557,
+              "margin": 0.3149492862880793,
+              "beats_ew": true
+            },
+            "corr_shift_090": {
+              "strat_sharpe": 1.2233016466046005,
+              "ew_sharpe": 0.8185358655839297,
+              "strat_maxdd": 0.08961839416323533,
+              "strat_annual": 0.13118429461436065,
+              "ew_annual": 0.11021914938725663,
+              "margin": 0.40476578102067085,
+              "beats_ew": true
+            }
+          },
+          "pass_rate": 1.0,
+          "worst_maxdd": 0.09263197456542344,
+          "avg_margin": 0.35985753365437506,
+          "n": 2
+        },
+        "v4_2": {
+          "config": "v4_2",
+          "scenarios": {
+            "corr_shift_075": {
+              "strat_sharpe": 1.1221634667859048,
+              "ew_sharpe": 0.8255545177537248,
+              "strat_maxdd": 0.09015307370529689,
+              "strat_annual": 0.11471119021273335,
+              "ew_annual": 0.11102929639877557,
+              "margin": 0.29660894903218005,
+              "beats_ew": true
+            },
+            "corr_shift_090": {
+              "strat_sharpe": 1.1678317137079068,
+              "ew_sharpe": 0.8185358655839297,
+              "strat_maxdd": 0.09390138635967668,
+              "strat_annual": 0.12169959141574305,
+              "ew_annual": 0.11021914938725663,
+              "margin": 0.3492958481239772,
+              "beats_ew": true
+            }
+          },
+          "pass_rate": 1.0,
+          "worst_maxdd": 0.09390138635967668,
+          "avg_margin": 0.3229523985780786,
+          "n": 2
+        }
+      },
+      "B_independent_seeds": {
+        "v4_1": {
+          "config": "v4_1",
+          "scenarios": {
+            "vol_stress": {
+              "strat_sharpe": 0.7018871645647534,
+              "ew_sharpe": 0.6840124844639411,
+              "strat_maxdd": 0.10914850989234127,
+              "strat_annual": 0.08386590557465445,
+              "ew_annual": 0.1032978997506202,
+              "margin": 0.01787468010081228,
+              "beats_ew": true
+            },
+            "offense_cooldown": {
+              "strat_sharpe": 0.801661747743507,
+              "ew_sharpe": 0.6936685093096805,
+              "strat_maxdd": 0.09706307232720836,
+              "strat_annual": 0.07952220186672565,
+              "ew_annual": 0.09171505092892951,
+              "margin": 0.10799323843382647,
+              "beats_ew": true
+            },
+            "bond_bear": {
+              "strat_sharpe": 0.7026820347647146,
+              "ew_sharpe": 0.5999706403634617,
+              "strat_maxdd": 0.09723326465172433,
+              "strat_annual": 0.0745191857379508,
+              "ew_annual": 0.08223812706056521,
+              "margin": 0.10271139440125288,
+              "beats_ew": true
+            },
+            "decorrelation": {
+              "strat_sharpe": 0.9956521775003386,
+              "ew_sharpe": 0.8974360597577902,
+              "strat_maxdd": 0.0848526845848921,
+              "strat_annual": 0.09557557879195255,
+              "ew_annual": 0.10601212007470462,
+              "margin": 0.09821611774254846,
+              "beats_ew": true
+            },
+            "stagflation": {
+              "strat_sharpe": 0.5990447616492227,
+              "ew_sharpe": 0.5683418873519478,
+              "strat_maxdd": 0.1123523907676057,
+              "strat_annual": 0.07157096240326011,
+              "ew_annual": 0.08914133536740532,
+              "margin": 0.030702874297274918,
+              "beats_ew": true
+            }
+          },
+          "pass_rate": 1.0,
+          "worst_maxdd": 0.1123523907676057,
+          "avg_margin": 0.071499660995143,
+          "n": 5
+        },
+        "v4_2": {
+          "config": "v4_2",
+          "scenarios": {
+            "vol_stress": {
+              "strat_sharpe": 0.720450734020147,
+              "ew_sharpe": 0.6840124844639411,
+              "strat_maxdd": 0.10864084308947651,
+              "strat_annual": 0.08380754296219095,
+              "ew_annual": 0.1032978997506202,
+              "margin": 0.03643824955620589,
+              "beats_ew": true
+            },
+            "offense_cooldown": {
+              "strat_sharpe": 0.8127081109277249,
+              "ew_sharpe": 0.6936685093096805,
+              "strat_maxdd": 0.09194751802643975,
+              "strat_annual": 0.08017167683995807,
+              "ew_annual": 0.09171505092892951,
+              "margin": 0.11903960161804439,
+              "beats_ew": true
+            },
+            "bond_bear": {
+              "strat_sharpe": 0.6701503809682801,
+              "ew_sharpe": 0.5999706403634617,
+              "strat_maxdd": 0.09723326465172442,
+              "strat_annual": 0.07452712364428948,
+              "ew_annual": 0.08223812706056521,
+              "margin": 0.07017974060481835,
+              "beats_ew": true
+            },
+            "decorrelation": {
+              "strat_sharpe": 0.9937319112286381,
+              "ew_sharpe": 0.8974360597577902,
+              "strat_maxdd": 0.08568829735787055,
+              "strat_annual": 0.09522524294309043,
+              "ew_annual": 0.10601212007470462,
+              "margin": 0.09629585147084796,
+              "beats_ew": true
+            },
+            "stagflation": {
+              "strat_sharpe": 0.61946899118571,
+              "ew_sharpe": 0.5683418873519478,
+              "strat_maxdd": 0.1121938858421095,
+              "strat_annual": 0.07269236613018859,
+              "ew_annual": 0.08914133536740532,
+              "margin": 0.05112710383376218,
+              "beats_ew": true
+            }
+          },
+          "pass_rate": 1.0,
+          "worst_maxdd": 0.1121938858421095,
+          "avg_margin": 0.07461610941673576,
+          "n": 5
+        }
+      },
+      "C_block_bootstrap": {
+        "v4_1": {
+          "config": "v4_1",
+          "n_paths": 200,
+          "block_len": 8,
+          "strat_sharpe_median": 1.0693148367713916,
+          "ew_sharpe_median": 0.8570577123601298,
+          "strat_maxdd_median": 0.09975336842861915,
+          "strat_maxdd_max": 0.22167689278282682,
+          "strat_annual_median": 0.11202035580109904,
+          "ew_annual_median": 0.11128865713362068,
+          "pass_rate": 0.875,
+          "avg_margin": 0.22516094090975688
+        },
+        "v4_2": {
+          "config": "v4_2",
+          "n_paths": 200,
+          "block_len": 8,
+          "strat_sharpe_median": 1.0726821794003056,
+          "ew_sharpe_median": 0.8570577123601298,
+          "strat_maxdd_median": 0.09757087813377642,
+          "strat_maxdd_max": 0.218378931834163,
+          "strat_annual_median": 0.1095037884153982,
+          "ew_annual_median": 0.11128865713362068,
+          "pass_rate": 0.875,
+          "avg_margin": 0.22799423194235288
+        }
+      }
+    },
+    "verify_ok": true,
+    "verify_stdout": "============================================================\n 验证: 实时脚本 vs 引擎回测\n============================================================\n 指标       引擎         脚本         差异\n Sharpe     1.6083       1.6083       0.0000\n 年化       14.65%      14.65%       0.00pp\n DD         5.76%      5.76%       0.00pp\n 止损触发   -            0次\n\n ✅ 通过"
+  },
+  "pytest": {
+    "exit_code": 0,
+    "output": "...............                                                          [100%]\n15 passed in 19.69s"
+  }
+}

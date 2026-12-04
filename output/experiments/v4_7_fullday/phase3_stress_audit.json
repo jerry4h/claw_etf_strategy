@@ -1,0 +1,164 @@
+{
+  "v46_baseline": {
+    "slippage": {
+      "5bp": {
+        "sharpe": 1.4625,
+        "max_dd": 0.07839,
+        "ann_ret": 0.15137,
+        "calmar": 1.931
+      },
+      "10bp": {
+        "sharpe": 1.4272,
+        "max_dd": 0.0788,
+        "ann_ret": 0.14803,
+        "calmar": 1.878
+      },
+      "20bp": {
+        "sharpe": 1.3561,
+        "max_dd": 0.07964,
+        "ann_ret": 0.14137,
+        "calmar": 1.775
+      },
+      "30bp": {
+        "sharpe": 1.2847,
+        "max_dd": 0.08048,
+        "ann_ret": 0.13474,
+        "calmar": 1.674
+      }
+    },
+    "walk_forward": {
+      "2014_2016": {
+        "sharpe": 1.6591,
+        "max_dd": 0.06122,
+        "ann_ret": 0.16006
+      },
+      "2017_2019": {
+        "sharpe": 1.5109,
+        "max_dd": 0.06082,
+        "ann_ret": 0.11678
+      },
+      "2020_2022": {
+        "sharpe": 0.9008,
+        "max_dd": 0.06965,
+        "ann_ret": 0.1095
+      },
+      "2023_2026": {
+        "sharpe": 1.788,
+        "max_dd": 0.0788,
+        "ann_ret": 0.20413
+      }
+    }
+  },
+  "A_6etf_champion": {
+    "slippage": {
+      "5bp": {
+        "sharpe": 1.523,
+        "max_dd": 0.06136,
+        "ann_ret": 0.14552,
+        "calmar": 2.372
+      },
+      "10bp": {
+        "sharpe": 1.4814,
+        "max_dd": 0.06137,
+        "ann_ret": 0.14194,
+        "calmar": 2.313
+      },
+      "20bp": {
+        "sharpe": 1.3979,
+        "max_dd": 0.0614,
+        "ann_ret": 0.1348,
+        "calmar": 2.195
+      },
+      "30bp": {
+        "sharpe": 1.3138,
+        "max_dd": 0.06143,
+        "ann_ret": 0.1277,
+        "calmar": 2.079
+      }
+    },
+    "walk_forward": {
+      "2014_2016": {
+        "sharpe": 1.6055,
+        "max_dd": 0.05317,
+        "ann_ret": 0.15174
+      },
+      "2017_2019": {
+        "sharpe": 1.5486,
+        "max_dd": 0.06082,
+        "ann_ret": 0.11838
+      },
+      "2020_2022": {
+        "sharpe": 0.9118,
+        "max_dd": 0.06137,
+        "ann_ret": 0.10186
+      },
+      "2023_2026": {
+        "sharpe": 1.961,
+        "max_dd": 0.057,
+        "ann_ret": 0.19519
+      }
+    }
+  },
+  "B_5etf_champion": {
+    "slippage": {
+      "5bp": {
+        "sharpe": 1.5456,
+        "max_dd": 0.06078,
+        "ann_ret": 0.14731,
+        "calmar": 2.424
+      },
+      "10bp": {
+        "sharpe": 1.5055,
+        "max_dd": 0.06082,
+        "ann_ret": 0.14384,
+        "calmar": 2.365
+      },
+      "20bp": {
+        "sharpe": 1.4247,
+        "max_dd": 0.06091,
+        "ann_ret": 0.13694,
+        "calmar": 2.248
+      },
+      "30bp": {
+        "sharpe": 1.3435,
+        "max_dd": 0.061,
+        "ann_ret": 0.13007,
+        "calmar": 2.132
+      }
+    },
+    "walk_forward": {
+      "2014_2016": {
+        "sharpe": 1.6695,
+        "max_dd": 0.05363,
+        "ann_ret": 0.15675
+      },
+      "2017_2019": {
+        "sharpe": 1.5562,
+        "max_dd": 0.06082,
+        "ann_ret": 0.11893
+      },
+      "2020_2022": {
+        "sharpe": 0.9316,
+        "max_dd": 0.05763,
+        "ann_ret": 0.10306
+      },
+      "2023_2026": {
+        "sharpe": 1.9668,
+        "max_dd": 0.05804,
+        "ann_ret": 0.19642
+      }
+    }
+  },
+  "cash_vs_shortbond_2020_2026": {
+    "511880_yinhua_rili": {
+      "sharpe": 1.4218,
+      "max_dd": 0.057,
+      "ann_ret": 0.13869
+    },
+    "511360_duanrong": {
+      "sharpe": 1.4223,
+      "max_dd": 0.05696,
+      "ann_ret": 0.13874
+    }
+  }
+}

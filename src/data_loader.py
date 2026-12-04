@@ -32,7 +32,7 @@ def classify_etfs(etf_names: list[str]) -> tuple[list[int], list[int], int]:
     Returns:
         (offensive_idx: list[int], defensive_idx: list[int], nasdaq_idx: int)
     """
-    defensive_keywords = ['红利低波', '红利', '可转债', '国债', '债券', '信用债']
+    defensive_keywords = ['红利低波', '红利', '可转债', '国债', '债券', '信用债', '货基', '货币', '短融']
     nasdaq_keywords = ['纳指', '标普500', 'NASDAQ', 'S&P', 'S&P500', 'SP500']
 
     offensive_idx = []
