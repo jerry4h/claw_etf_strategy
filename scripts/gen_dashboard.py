@@ -19,6 +19,7 @@ from src.backtest import run_backtest
 from src.data_loader import OFFENSIVE, DEFENSIVE, load_nav_data, resample_weekly
 
 # 看板显示顺序：纳指 → 中证500 → 黄金 → 红利低波 → 国债（进攻在前，防御在后）
+SHOW_NATIONAL_TEAM = False  # 国家队主力追踪板块暂时关闭显示
 DISPLAY_ORDER = ['纳指ETF', '中证500ETF', '黄金ETF', '红利低波ETF', '国债ETF']
 
 # 主力追踪优先标的（6 只）
@@ -365,6 +366,14 @@ def _build_data(cfg):
                    "values": [round(v, 4) for v in nav["nav"].tolist()]}
     data["defense"] = {"dates": nav_dates,
                        "ratios": [round(v * 100, 1) for v in nav["def_ratio"].tolist()]}
+    data["holdings_history"] = {
+        "dates": nav_dates,
+        "etfs": list(DISPLAY_ORDER),
+        "weights": {
+            e: [round(float(v) * 100, 1) for v in nav[f"weight_{e}"].tolist()]
+            for e in DISPLAY_ORDER if f"weight_{e}" in nav.columns
+        },
+    }
     dnav = result.daily_nav_series
     if dnav is not None and not dnav.empty:
         # 按与 nav 相同的周频日期对齐，每周取该周内日粒度最大回撤（保证三图 X 轴/区间切片/悬浮联动严格对齐，
@@ -460,7 +469,7 @@ def _build_data(cfg):
     }
 
     # 主力追踪数据
-    data["national_team"] = _build_national_team_data()
+    data["national_team"] = _build_national_team_data() if SHOW_NATIONAL_TEAM else {"available": False, "hidden": True}
 
     return data
 
@@ -640,6 +649,7 @@ body {font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,'Noto Sans 
       <div class="chart-wrap"><canvas id="navChart"></canvas></div>
       <div class="chart-wrap"><canvas id="ddChart"></canvas></div>
       <div class="chart-wrap"><canvas id="defChart"></canvas></div>
+      <div class="chart-wrap" style="height:220px"><canvas id="holdingsChart"></canvas></div>
     </div>
   </div>
   <div class="panel">
@@ -683,11 +693,8 @@ body {font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,'Noto Sans 
   </div>
 </div>
 
-<!-- 主力追踪板块 -->
-<div class="nt-section" id="nt-section">
-  <h2 class="section-title">🏛️ 主力追踪</h2>
-  <div id="nt-content"></div>
-</div>
+<!-- 主力追踪板块（当前按配置隐藏） -->
+__NT_SECTION_HTML__
 
 </div>
 
@@ -697,7 +704,7 @@ const DATA = __DATA__;
 (function() {
   const d = DATA;
   const {meta,metrics:m,nav:nd,defense:dfe,drawdown:dwd,
-         holdings,annual_returns:ann,etf_stats:etfS,
+         holdings,holdings_history:hh,annual_returns:ann,etf_stats:etfS,
          holdings_live:hl,
          recent_ytd:rytd,recent_year1:r1y,recent_month3:r3m,params,national_team:nt} = d;
 
@@ -816,6 +823,53 @@ const DATA = __DATA__;
     stkCharts.push(dfc);
   } else if (!canChart) chartMsg('defChart', CDN_ERR);
 
+  // 4. Historical ETF Holdings (Stacked Area, synced with range & hover crosshair)
+  let hc;
+  const hhEtfs = (hh && hh.etfs) ? hh.etfs : [];
+  const hhColors = {
+    '纳指ETF':     { b: '#60a5fa', bg: 'rgba(96,165,250,0.68)' },
+    '黄金ETF':     { b: '#fbbf24', bg: 'rgba(251,191,36,0.68)' },
+    '中证500ETF':  { b: '#a78bfa', bg: 'rgba(167,139,250,0.68)' },
+    '红利低波ETF': { b: '#34d399', bg: 'rgba(52,211,153,0.62)' },
+    '国债ETF':     { b: '#94a3b8', bg: 'rgba(148,163,184,0.52)' },
+  };
+  if (canChart && hh && hh.dates && hh.dates.length && hhEtfs.length) {
+    const hDatasets = hhEtfs.map(e => ({
+      label: e,
+      data: (hh.weights && hh.weights[e]) ? hh.weights[e].slice() : [],
+      borderColor: (hhColors[e] || {b:'#cbd5e1'}).b,
+      backgroundColor: (hhColors[e] || {bg:'rgba(203,213,225,0.5)'}).bg,
+      fill: true,
+      tension: 0.05,
+      pointRadius: 0,
+      borderWidth: 0.8,
+    }));
+    hc = new Chart(document.getElementById('holdingsChart'), {
+      type: 'line',
+      data: { labels: hh.dates.slice(), datasets: hDatasets },
+      options: {
+        ...CHART_OPT,
+        plugins: {
+          ...CHART_OPT.plugins,
+          legend: { display: true, position: 'top', labels: { color: '#cbd5e1', boxWidth: 10, font: { size: 11 }, padding: 8 } },
+          tooltip: {
+            ...CHART_OPT.plugins.tooltip,
+            mode: 'index',
+            intersect: false,
+            callbacks: { label: c => `${c.dataset.label}: ${Number(c.parsed.y).toFixed(1)}%` },
+          },
+        },
+        scales: {
+          ...CHART_OPT.scales,
+          y: { ...CHART_OPT.scales.y, stacked: true, min: 0, max: 100, ticks: { ...CHART_OPT.scales.y.ticks, callback: v => v + '%' } },
+        },
+        onHover: ON_HOVER,
+      },
+      plugins: [vline],
+    });
+    stkCharts.push(hc);
+  } else if (!canChart) chartMsg('holdingsChart', CDN_ERR);
+
   // Scale toggle（对数轴只在窗口足够长时可用；短窗口自动退回线性并覆盖用户选择）
   const stEl = document.getElementById('scale-toggle');
   let logScale = true;
@@ -840,6 +894,11 @@ const DATA = __DATA__;
     nc.data.labels = labels; nc.data.datasets[0].data = ns.vals.slice(s);
     dc.data.labels = labels; dc.data.datasets[0].data = ds.vals.slice(s);
     dfc.data.labels = labels; dfc.data.datasets[0].data = dds.vals.slice(s);
+    if (hc && hh && hh.weights) {
+      hc.data.labels = labels;
+      hhEtfs.forEach((e, idx) => { hc.data.datasets[idx].data = (hh.weights[e] || []).slice(s); });
+      hc.update();
+    }
     document.getElementById('range-lbl').textContent =
       `${ns.dates[s]} ~ ${end} · ${labels.length}周`;
     applyScale();
@@ -944,7 +1003,7 @@ const DATA = __DATA__;
 
   // ===== 主力追踪板块 =====
   const ntEl = document.getElementById('nt-content');
-  if (!nt || !nt.available) {
+  if (!ntEl) { /* 主力追踪板块已隐藏 */ } else if (!nt || !nt.available) {
     const reason = (nt && nt.reason) ? nt.reason : '主力追踪数据未就绪，请先运行 scripts/fetch_national_team_share.py';
     ntEl.innerHTML = `<div class="nt-degraded">⚠️ ${reason}</div>`;
   } else {
@@ -1043,7 +1102,11 @@ const DATA = __DATA__;
 
 
 def _html_template(data_json):
-    return TPL.replace("__DATA__", data_json)
+    nt_html_block = (
+        '<div class="nt-section" id="nt-section"><h2 class="section-title">🏛️ 主力追踪</h2><div id="nt-content"></div></div>'
+        if SHOW_NATIONAL_TEAM else ""
+    )
+    return TPL.replace("__NT_SECTION_HTML__", nt_html_block).replace("__DATA__", data_json)
 
 
 def main():

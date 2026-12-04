@@ -198,7 +198,13 @@ def main() -> int:
             if not trends:
                 # 降级模式下 share_trends 可能缺失，检查 available
                 if nt_data.get("available") is False:
-                    print("[PASS] 12. 主力追踪图表数据（降级模式，share_trends 不要求）")
+                    hh = data.get("holdings_history", {})
+                    hh_w = hh.get("weights", {})
+                    if len(hh_w) >= 5 and len(hh.get("dates", [])) == len(data.get("nav", {}).get("dates", [])):
+                        print(f"[PASS] 12. 历史持仓成分数据完整（{len(hh_w)} 只ETF × {len(hh.get('dates', []))} 周；主力追踪已隐藏）")
+                    else:
+                        print("[FAIL] 12. 历史持仓成分数据缺失或不完整")
+                        fails += 1
                 else:
                     print("[FAIL] 12. 主力追踪图表: share_trends 为空")
                     failed += 1
