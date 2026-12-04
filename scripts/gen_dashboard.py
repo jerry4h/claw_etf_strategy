@@ -1052,7 +1052,7 @@ def main():
                         help="生成后启动本地 HTTP 服务器（http://localhost:8000）以便预览")
     args = parser.parse_args()
 
-    cfg = load_config(PROJ / "config" / "strategy_v4_6.yaml")
+    cfg = load_config(PROJ / "config" / "strategy_v4_7.yaml")
     data = _build_data(cfg)
     data["meta"]["version_note"] = "生产版（Layer3.5 定向 boost 分级应用）"
 

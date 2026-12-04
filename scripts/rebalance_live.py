@@ -79,7 +79,7 @@ def _apply_cfg(c):
 
 # 默认生产 config = v4.6 (定向 boost 分级应用, 完整对抗管线通过); main() 可用 --config 切换
 # (回退前代 v4.5-pvd: config/strategy_v4_5_pvd.yaml)
-_apply_cfg(load_config(PROJECT / 'config/strategy_v4_6.yaml'))
+_apply_cfg(load_config(PROJECT / 'config/strategy_v4_7.yaml'))
 
 STATE_FILE = PROJECT / 'data' / '.last_alloc.json'
 
@@ -404,10 +404,13 @@ def compute(nav, i, prev_sel=None, prev_pending=None, prev_pending_count=0, gap_
         if not _prem_p.is_absolute():
             _prem_p = Path(__file__).resolve().parent.parent / _prem_p
         if _prem_p.exists():
-            if not hasattr(compute, '_prem_cache') or compute._prem_cache[0] != str(_prem_p):
+            if not hasattr(compute, '_prem_cache') or compute._prem_cache[0] != str(_prem_p) or compute._prem_cache[3] != int(getattr(cfg, 'qdii_premium_lag_days', 2)):
                 _pdf = pd.read_csv(_prem_p)
                 _pdf['date'] = pd.to_datetime(_pdf['date'])
-                compute._prem_cache = (str(_prem_p), _pdf.set_index('date')['premium'].sort_index())
+                _lag_d = int(getattr(cfg, 'qdii_premium_lag_days', 2))
+                _ps_raw = _pdf.set_index('date')['premium'].sort_index()
+                _ps_eff = _ps_raw.shift(_lag_d) if _lag_d > 0 else _ps_raw
+                compute._prem_cache = (str(_prem_p), _ps_eff, _ps_raw, _lag_d)
             _ps = compute._prem_cache[1]
             _dt = pd.to_datetime(nav.index[i])
             _val = _ps.reindex([_dt], method='ffill', limit=10).iloc[0]
@@ -535,7 +538,7 @@ def print_rebalance(prev_al, curr_al):
 def main():
     p = argparse.ArgumentParser(description=f'{cfg.name} 实时调仓')
     p.add_argument('csv', nargs='?', default=None, help='CSV路径(默认取 config.nav_path)')
-    p.add_argument('--config', default='config/strategy_v4_6.yaml',
+    p.add_argument('--config', default='config/strategy_v4_7.yaml',
                    help='策略配置(默认 v4.6 生产; 回退 v4.5-pvd 用 config/strategy_v4_5_pvd.yaml)')
     p.add_argument('--verify', action='store_true', help='全量回测 vs 引擎验证')
     p.add_argument('--week', type=str, default=None, help='指定日期 YYYY-MM-DD')
@@ -546,7 +549,7 @@ def main():
     a = p.parse_args()
 
     # P0-3: 按 --config 切换生产配置 (重派生模块常量 + taper-aware 预热)
-    if a.config and a.config != 'config/strategy_v4_6.yaml':
+    if a.config and a.config != 'config/strategy_v4_7.yaml':
         _apply_cfg(load_config(PROJECT / a.config))
     csv = a.csv or cfg.nav_path
 
@@ -712,6 +715,34 @@ def main():
     if stop_loss_active:
         print(f"\n  🛑 止损触发: 当前回撤 {sl_state['drawdown']*100:.1f}% ≥ 阈值 {cfg.stop_loss*100:.0f}% "
               f"→ 持仓强制 {MAX_DEF*100:.0f}% 防御(红利低波+国债)，与回测引擎一致")
+    if getattr(cfg, 'qdii_premium_enabled', False):
+        _prem_p = Path(getattr(cfg, 'qdii_premium_path', 'data/premium_513100SH.csv'))
+        if not _prem_p.is_absolute():
+            _prem_p = Path(__file__).resolve().parent.parent / _prem_p
+        if _prem_p.exists():
+            _pdf = pd.read_csv(_prem_p)
+            _pdf['date'] = pd.to_datetime(_pdf['date'])
+            _ps_raw = _pdf.set_index('date')['premium'].sort_index()
+            _lag_d = int(getattr(cfg, 'qdii_premium_lag_days', 2))
+            _ps_eff = _ps_raw.shift(_lag_d) if _lag_d > 0 else _ps_raw
+            _sig_dt = pd.to_datetime(df.index[idx])
+            _latest_prem_dt = _ps_raw.index.max()
+            _stale_days = (_sig_dt - _latest_prem_dt).days
+            if _stale_days > 7:
+                print(f"\n  ⚠️ [告警] 513100 溢价数据已陈旧 ({_latest_prem_dt.date()}, 落后 {_stale_days} 天)，请先运行 weekly_refresh.py 更新！")
+            _val = _ps_eff.reindex([_sig_dt], method='ffill', limit=10).iloc[0]
+            if pd.notna(_val):
+                _hc = 0.0
+                for _thr, _frac in sorted(getattr(cfg, 'qdii_premium_tiers', ((0.05, 0.50),))):
+                    if float(_val) > _thr:
+                        _hc = _frac
+                _dest_name = '货基ETF (511880.SH)' if getattr(cfg, 'cash_etf_enabled', False) else '国债ETF (511010.SH)'
+                if _hc > 0:
+                    print(f"\nQDII 溢价路由 (513100, T-{_lag_d}官方): 溢价 {float(_val)*100:+.2f}% → 触发纳指折减 {_hc*100:.0f}%，折减仓位转入 {_dest_name}")
+                else:
+                    print(f"\nQDII 溢价路由 (513100, T-{_lag_d}官方): 溢价 {float(_val)*100:+.2f}% → 未触发折减")
+        else:
+            print(f"\n  ⚠️ [告警] 513100 溢价文件缺失: {_prem_p}")
     print(f"\n-- 下周一持仓 --")
     print(fmt_alloc(alloc, a.amount))
 

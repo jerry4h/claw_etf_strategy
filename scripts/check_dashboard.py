@@ -311,7 +311,7 @@ def main() -> int:
             from src.strategy import load_config
             from src.backtest import run_backtest
             import gen_dashboard as gd
-            cfg = load_config(PROJ / "config" / "strategy_v4_6.yaml")
+            cfg = load_config(PROJ / "config" / "strategy_v4_7.yaml")
             latest = run_backtest(cfg).nav_series.iloc[-1]
             exp_this = {e: round(latest.get(f"weight_{e}", 0) * 100, 1) for e in gd.DISPLAY_ORDER}
             got_this = {h["name"]: h["weight"] for h in data_16.get("holdings", [])}

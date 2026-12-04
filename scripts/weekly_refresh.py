@@ -62,7 +62,7 @@ from src.data_loader import _ETF_CACHE_CODE_MAP  # noqa: E402  ETF名 -> '513100
 DATA_DIR = ROOT / 'data'
 NAV_FILE = DATA_DIR / 'all_etfs_nav_latest.csv'
 CACHE_DIR = DATA_DIR / 'experiments' / 'tushare_cache'
-DASHBOARD_CFG = ROOT / 'config' / 'strategy_v4_6.yaml'
+DASHBOARD_CFG = ROOT / 'config' / 'strategy_v4_7.yaml'
 LOCK_FILE = Path('/tmp/claw_refresh.lock')
 LOCK_MAX_AGE_SEC = 2 * 3600
 LOG_FILE = ROOT / 'output' / f"refresh_log_{datetime.now().strftime('%Y%m%d')}.log"
@@ -256,6 +256,8 @@ def step1_update_nav(force: bool):
 def step2_update_cache():
         _, _msg2b = step2b_update_daily_nav()
         log(f'  [Step 2b] {_msg2b}')
+        _, _msg2c = step2c_update_513100_premium()
+        log(f'  [Step 2c] {_msg2c}')
     """5 只资产池 ETF 的 fund_daily 日频缓存增量补齐（追加写，不重写既有行）。
     返回 (added_dict, detail)。"""
     cap_str = end_cap().strftime('%Y%m%d')
@@ -330,6 +332,39 @@ def step2b_update_daily_nav():
     combined = combined[~combined.index.duplicated(keep='last')].ffill()
     combined.to_csv(DAILY_NAV_FILE)
     return len(inc), f'日频复权净值追加 {len(inc)} 天 → {combined.index.max():%Y-%m-%d}'
+
+
+
+
+def step2c_update_513100_premium():
+    """增量补齐 data/premium_513100SH.csv（513100 QDII 溢价率，供 v4.7 阶梯溢价路由使用）。"""
+    if not PREMIUM_513100_FILE.exists():
+        return 0, '513100 溢价文件不存在，跳过'
+    old = pd.read_csv(PREMIUM_513100_FILE)
+    old['date'] = pd.to_datetime(old['date']).dt.strftime('%Y-%m-%d')
+    last_dt = pd.to_datetime(old['date'].max())
+    cap_dt = end_cap()
+    if last_dt.date() >= cap_dt.date():
+        return 0, f'513100 溢价已最新（{last_dt:%Y-%m-%d}），跳过'
+    pro = init_tushare()
+    start_str = (last_dt - timedelta(days=10)).strftime('%Y%m%d')
+    cap_str = cap_dt.strftime('%Y%m%d')
+    fd = pro.fund_daily(ts_code='513100.SH', start_date=start_str, end_date=cap_str, fields='trade_date,close')
+    fn = pro.fund_nav(ts_code='513100.SH', start_date=start_str, end_date=cap_str)
+    if fd is None or len(fd) == 0 or fn is None or len(fn) == 0:
+        return 0, '513100 溢价增量拉取无新数据（可能最新官方净值尚未披露）'
+    fn = fn.rename(columns={'nav_date': 'trade_date'})[['trade_date', 'unit_nav']].dropna()
+    m = pd.merge(fd[['trade_date', 'close']], fn, on='trade_date', how='inner').sort_values('trade_date')
+    if m.empty:
+        return 0, '513100 溢价无新增对齐日'
+    m['date'] = pd.to_datetime(m['trade_date'], format='%Y%m%d').dt.strftime('%Y-%m-%d')
+    m['premium'] = m['close'] / m['unit_nav'] - 1.0
+    m_new = m[['date', 'close', 'unit_nav', 'premium']]
+    prev_len = len(old)
+    comb = pd.concat([old, m_new], ignore_index=True).drop_duplicates('date', keep='last').sort_values('date')
+    comb.to_csv(PREMIUM_513100_FILE, index=False)
+    added = len(comb) - prev_len
+    return added, f"513100 溢价追加 {added} 天 → {comb['date'].iloc[-1]} (最新溢价 {comb['premium'].iloc[-1]*100:+.2f}%)"
 
 
 def _step2_5_national_team_share() -> str:

@@ -1,9 +1,10 @@
 strategy:
-  name: 虾池ETF轮动 v4.6 — 定向boost分级应用
-  version: 4.7-go
-  note: 'v4.7 终极 GO 冠军 (B_5etf: B_5etf_037_qdii358，原 5-ETF 零新增标的)：T+1 10bp Sharpe=1.5055
-    (v4.6 为 1.4272, +0.078)，日频 MaxDD=6.08% (v4.6 为 7.88%, -1.80pp)，7-seed 全情景对抗 PASS
-    (worst_DD=11.63%)，200-path 三通道 OOS TRUE_ROBUST，rebalance_live --verify Δ=0.0000。'
+  name: 虾池ETF轮动 v4.7 生产版 — 多腿超额波动防御 + 513100 T-2 溢价路由
+  version: '4.7'
+  note: v4.7 生产版（基于 v4.6 原 5-ETF 极简升级，6/6 硬门禁 GO）：(1) vol_defense_mode=offensive_blend
+    (alpha=0.60) 补齐非纳指闪崩盲区；(2) 513100 QDII 阶梯溢价路由 (3%->25%, 5%->50%, 8%->75%，折减仓位转入国债ETF
+    511010.SH)，强制 lag_days=2 使用官方已披露 T-2 净值，严格零前视（T+1 10bp Sharpe=1.4993, 日频 MaxDD=6.08%,
+    7-seed Adv PASS 11.63%, 200-path OOS3 TRUE_ROBUST）。
 scoring:
   mom_w: 1.1
   vol_w: 1.1
@@ -114,3 +115,4 @@ qdii_premium:
     - 0.5
   - - 0.08
     - 0.75
+  lag_days: 2

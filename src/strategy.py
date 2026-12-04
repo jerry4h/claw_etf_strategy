@@ -240,6 +240,7 @@ class StrategyConfig:
     qdii_premium_enabled: bool = False
     qdii_premium_path: str = 'data/experiments/v4_7_fullday/premium_513100SH_latest.csv'
     qdii_premium_tiers: tuple = ((0.05, 0.50),)  # ((溢价阈值, 纳指仓位折减比例), ...)
+    qdii_premium_lag_days: int = 2               # QDII 官方净值披露滞后保护(默认 T-2 交易日, 零前视)
 
     # === PE 估值防御调制 (v4.6) === DISABLED by default
     # E2 依据: exp_pe_defense_e2.md — pe_pct(t-1)>阈值 时 def_ratio +δ (封顶 max_def)
@@ -571,6 +572,7 @@ def load_config(config_path: str | Path) -> StrategyConfig:
         qdii_premium_enabled=qdii_prem_cfg.get('enabled', False),
         qdii_premium_path=qdii_prem_cfg.get('path', 'data/experiments/v4_7_fullday/premium_513100SH_latest.csv'),
         qdii_premium_tiers=_parsed_tiers,
+        qdii_premium_lag_days=int(qdii_prem_cfg.get('lag_days', 2)),
         # v4.6: 定向 boost + PE 防御调制 (默认全关, 零扰动基线)
         directed_boost_enabled=directed_boost_cfg.get('enabled', False),
         directed_boost_threshold=directed_boost_cfg.get('threshold', 0.45),

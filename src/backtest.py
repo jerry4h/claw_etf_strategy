@@ -210,6 +210,9 @@ def run_backtest(
             _pdf = pd.read_csv(_prem_p)
             _pdf['date'] = pd.to_datetime(_pdf['date'])
             _ps = _pdf.set_index('date')['premium'].sort_index()
+            _lag_d = int(getattr(config, 'qdii_premium_lag_days', 2))
+            if _lag_d > 0:
+                _ps = _ps.shift(_lag_d)
             # 仅在周频索引与真实日期区间重叠时映射，避免合成路径误用真实日期外推
             _aligned = _ps.reindex(weekly_nav.index, method='ffill', limit=10)
             _qdii_premium_values = _aligned.values
