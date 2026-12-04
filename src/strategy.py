@@ -41,6 +41,7 @@ class StrategyConfig:
     vol_taper_enabled: bool = False   # 默认关,保持 rolling(11)
     vol_taper_window: int = 14        # 扩大后的波动率窗口(周)
     vol_taper_len: int = 5            # 最老 N 周线性降权
+    vol_taper_lag_fix: bool = False   # v4.7: 修复 tapered_vol 隐性 1 周滞后
 
     # v4.0 EWMA 因子（消除 rolling 窗口截断跳变，前端平滑）
     ewma_factors_enabled: bool = False  # 默认关，不改 v3.1 因子行为
@@ -219,6 +220,27 @@ class StrategyConfig:
     pvd_min_periods: int = 6
     pvd_score_gap_threshold: float = 0.05
     pvd_vol_pct_range: tuple = (0.25, 0.75)
+    pvd_gate_mode: str = 'legacy'     # v4.7: 'legacy' | 'offensive_score_23'
+    # === v4.7 多腿/组合级波动率防御 ===
+    vol_defense_mode: str = 'nasdaq'  # 'nasdaq' | 'offensive_max' | 'offensive_blend' | 'portfolio_target'
+    portfolio_target_vol: float = 0.08  # 仅 vol_defense_mode=='portfolio_target' 时使用
+    vol_blend_alpha: float = 0.50       # offensive_blend 权重: nasdaq + alpha * max(0, max_sel - nasdaq)
+    track_weight_drift: bool = False  # v4.7: 回测自然仓位漂移
+    # === v4.7/v4.8 6-ETF 货币/短债压舱石 + 债熊防御路由器 + QDII 溢价路由 ===
+    cash_etf_enabled: bool = False
+    cash_base_ratio: float = 0.0            # 常规状态下，非红利防御仓位(国债+货基)中配置货基ETF的基准比例
+    cash_synthetic_annual_rate: float = 0.020  # 5-ETF 合成对抗路径下货基ETF的保守年化收益率(低于rf=2.5%,零白送alpha)
+    bond_stress_enabled: bool = False
+    bond_stress_mom_window: int = 8         # 国债ETF动量观察窗口(周)
+    bond_stress_mom_threshold: float = 0.0  # 国债动量低于该阈值触发债熊防御路由
+    bond_stress_dd_window: int = 26         # 国债ETF回撤观察窗口(周)
+    bond_stress_dd_threshold: float = 0.015 # 国债回撤超过该阈值触发债熊防御路由
+    bond_stress_shift: float = 0.80         # 触发时将国债份额向货基(6-ETF)或红利(5-ETF)切换的比例
+    bond_stress_5etf_hl_cap: float = 0.90   # 5-ETF 模式下债熊路由切换后的红利占比上限
+    qdii_premium_enabled: bool = False
+    qdii_premium_path: str = 'data/experiments/v4_7_fullday/premium_513100SH_latest.csv'
+    qdii_premium_tiers: tuple = ((0.05, 0.50),)  # ((溢价阈值, 纳指仓位折减比例), ...)
+    qdii_premium_lag_days: int = 2               # QDII 官方净值披露滞后保护(默认 T-2 交易日, 零前视)
 
     # === PE 估值防御调制 (v4.6) === DISABLED by default
     # E2 依据: exp_pe_defense_e2.md — pe_pct(t-1)>阈值 时 def_ratio +δ (封顶 max_def)
@@ -342,7 +364,12 @@ def load_config(config_path: str | Path) -> StrategyConfig:
     regime_cfg = raw.get('regime_classifier', {})
     pvd_cfg = raw.get('pvd_factor', {})
     directed_boost_cfg = raw.get('directed_boost', {})
-    pe_defense_cfg = raw.get('pe_defense', {})
+    pe_defense = raw.get('pe_defense', {})
+    cash_cfg = raw.get('cash_etf', {})
+    bond_stress_cfg = raw.get('bond_stress_router', {})
+    qdii_prem_cfg = raw.get('qdii_premium', {})
+    _raw_tiers = qdii_prem_cfg.get('tiers', [[0.05, 0.50]])
+    _parsed_tiers = tuple((float(t[0]), float(t[1])) for t in _raw_tiers)
     data_cfg = raw.get('data', {})
     reporting = raw.get('reporting', {})
 
@@ -480,6 +507,7 @@ def load_config(config_path: str | Path) -> StrategyConfig:
         vol_taper_enabled=factors_cfg.get('vol_taper_enabled', False),
         vol_taper_window=factors_cfg.get('vol_taper_window', 14),
         vol_taper_len=factors_cfg.get('vol_taper_len', 5),
+        vol_taper_lag_fix=factors_cfg.get('vol_taper_lag_fix', False),
         ewma_factors_enabled=factors_cfg.get('ewma_factors_enabled', False),
         ewma_mom_halflife=factors_cfg.get('ewma_mom_halflife', 16),
         ewma_vol_halflife=factors_cfg.get('ewma_vol_halflife', 6),
@@ -526,14 +554,33 @@ def load_config(config_path: str | Path) -> StrategyConfig:
         pvd_min_periods=pvd_cfg.get('min_periods', 6),
         pvd_score_gap_threshold=pvd_cfg.get('score_gap_threshold', 0.05),
         pvd_vol_pct_range=(pvd_cfg.get('vol_pct_low', 0.25), pvd_cfg.get('vol_pct_high', 0.75)),
+        pvd_gate_mode=pvd_cfg.get('gate_mode', 'legacy'),
+        vol_defense_mode=defense.get('vol_defense_mode', 'nasdaq'),
+        portfolio_target_vol=defense.get('portfolio_target_vol', 0.08),
+        vol_blend_alpha=defense.get('vol_blend_alpha', 0.50),
+        track_weight_drift=rebalance.get('track_weight_drift', False),
+        cash_etf_enabled=cash_cfg.get('enabled', False),
+        cash_base_ratio=cash_cfg.get('base_ratio', 0.0),
+        cash_synthetic_annual_rate=cash_cfg.get('synthetic_annual_rate', 0.020),
+        bond_stress_enabled=bond_stress_cfg.get('enabled', False),
+        bond_stress_mom_window=bond_stress_cfg.get('mom_window', 8),
+        bond_stress_mom_threshold=bond_stress_cfg.get('mom_threshold', 0.0),
+        bond_stress_dd_window=bond_stress_cfg.get('dd_window', 26),
+        bond_stress_dd_threshold=bond_stress_cfg.get('dd_threshold', 0.015),
+        bond_stress_shift=bond_stress_cfg.get('shift', 0.80),
+        bond_stress_5etf_hl_cap=bond_stress_cfg.get('hl_cap_5etf', 0.90),
+        qdii_premium_enabled=qdii_prem_cfg.get('enabled', False),
+        qdii_premium_path=qdii_prem_cfg.get('path', 'data/experiments/v4_7_fullday/premium_513100SH_latest.csv'),
+        qdii_premium_tiers=_parsed_tiers,
+        qdii_premium_lag_days=int(qdii_prem_cfg.get('lag_days', 2)),
         # v4.6: 定向 boost + PE 防御调制 (默认全关, 零扰动基线)
         directed_boost_enabled=directed_boost_cfg.get('enabled', False),
         directed_boost_threshold=directed_boost_cfg.get('threshold', 0.45),
         directed_boost_slope=directed_boost_cfg.get('slope', 0.75),
         directed_boost_corr_split=directed_boost_cfg.get('corr_split', 0.60),
-        pe_defense_enabled=pe_defense_cfg.get('enabled', False),
-        pe_defense_pct_threshold=pe_defense_cfg.get('pct_threshold', 0.90),
-        pe_defense_delta=pe_defense_cfg.get('delta', 0.10),
+        pe_defense_enabled=pe_defense.get('enabled', False),
+        pe_defense_pct_threshold=pe_defense.get('pct_threshold', 0.90),
+        pe_defense_delta=pe_defense.get('delta', 0.10),
         nav_path=data_cfg.get('nav_path', ''),
         pe_path=data_cfg.get('pe_path', ''),
         start_date=data_cfg.get('start_date'),
@@ -668,6 +715,7 @@ def allocate(
     eff_hl_ratio: float | None = None,
     off_weights: list[float] | None = None,
     apply_cap: bool = False,
+    bond_to_cash_ratio: float = 0.0,
 ) -> np.ndarray:
     """
     Compute full position allocation (numpy array). Active in v3.0 final.
@@ -703,11 +751,24 @@ def allocate(
     # Defense layer
     if _def_idx:
         alloc[_def_idx[0]] = defense_ratio * hl_ratio
-        n_rest = len(_def_idx) - 1
-        if n_rest > 0:
-            rest_weight = defense_ratio * (1 - hl_ratio) / n_rest
-            for j in _def_idx[1:]:
-                alloc[j] = rest_weight
+        rest_idx = _def_idx[1:]
+        if len(rest_idx) == 1:
+            alloc[rest_idx[0]] = defense_ratio * (1 - hl_ratio)
+        elif len(rest_idx) >= 2:
+            # 区分国债与货基/短融压舱石 (v4.7/v4.8 6-ETF 防御架构)
+            cash_ids = [j for j in rest_idx if any(k in _etf_names[j] for k in ('货基', '货币', '短融'))]
+            bond_ids = [j for j in rest_idx if j not in cash_ids]
+            if cash_ids and bond_ids:
+                c_ratio = float(np.clip(bond_to_cash_ratio, 0.0, 1.0))
+                bond_slice = defense_ratio * (1 - hl_ratio)
+                for j in cash_ids:
+                    alloc[j] = bond_slice * c_ratio / len(cash_ids)
+                for j in bond_ids:
+                    alloc[j] = bond_slice * (1.0 - c_ratio) / len(bond_ids)
+            else:
+                rest_weight = defense_ratio * (1 - hl_ratio) / len(rest_idx)
+                for j in rest_idx:
+                    alloc[j] = rest_weight
 
     # Offensive layer
     if selected:

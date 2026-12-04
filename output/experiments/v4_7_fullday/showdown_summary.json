@@ -1,0 +1,25 @@
+{
+  "verdict": "GO (B_5etf)",
+  "any_go": true,
+  "winner": "B_5etf",
+  "gates": {
+    "A_6etf": {
+      "daily_maxdd_le_7pct": true,
+      "t1_sharpe_ge_gate": true,
+      "adv7_pass_le_12pct": true,
+      "oos3_true_robust": true,
+      "subperiod_and_20bp_ok": true,
+      "verify_and_pytest_ok": true,
+      "all_go": true
+    },
+    "B_5etf": {
+      "daily_maxdd_le_7pct": true,
+      "t1_sharpe_ge_gate": true,
+      "adv7_pass_le_12pct": true,
+      "oos3_true_robust": true,
+      "subperiod_and_20bp_ok": true,
+      "verify_and_pytest_ok": true,
+      "all_go": true
+    }
+  }
+}

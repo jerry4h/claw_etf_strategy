@@ -79,7 +79,7 @@ def _apply_cfg(c):
 
 # 默认生产 config = v4.6 (定向 boost 分级应用, 完整对抗管线通过); main() 可用 --config 切换
 # (回退前代 v4.5-pvd: config/strategy_v4_5_pvd.yaml)
-_apply_cfg(load_config(PROJECT / 'config/strategy_v4_6.yaml'))
+_apply_cfg(load_config(PROJECT / 'config/strategy_v4_7.yaml'))
 
 STATE_FILE = PROJECT / 'data' / '.last_alloc.json'
 
@@ -123,7 +123,7 @@ def engine_factors(nav):
     elif cfg.vol_taper_enabled:
         # P0-1 修: taper 模式与引擎一致 —— 复用 calculate_volatility_tapered, 不自己重写
         m4 = calculate_momentum(nav, window=MOM_WINDOW)
-        v20 = calculate_volatility_tapered(nav, window=cfg.vol_taper_window, taper=cfg.vol_taper_len)
+        v20 = calculate_volatility_tapered(nav, window=cfg.vol_taper_window, taper=cfg.vol_taper_len, lag_fix=getattr(cfg, 'vol_taper_lag_fix', False))
     else:
         m4 = calculate_momentum(nav, window=MOM_WINDOW)
         v20 = calculate_volatility(nav, window=VOL_WINDOW)
@@ -185,10 +185,32 @@ def score_etf(etf, m4, v20, i):
         return None
     return MOM_W * mv - VOL_W * vv
 
-def compute_defense_with_crisis(v_nasdaq, wr_np, i, v20=None):
+def compute_defense_with_crisis(v_nasdaq, wr_np, i, v20=None, selected_off=None):
     """Layer 3 + Layer 3.5 defense ratio using shared functions."""
     # Layer 3: vol-based defense ratio (uses shared strategy.calculate_defense_ratio)
-    dr = calculate_defense_ratio(v_nasdaq, cfg)
+    _vdef_mode = getattr(cfg, 'vol_defense_mode', 'nasdaq')
+    if _vdef_mode == 'nasdaq' or not selected_off or v20 is None:
+        dr = calculate_defense_ratio(v_nasdaq, cfg)
+    elif _vdef_mode == 'offensive_max':
+        _sel_vols = [float(v20[e].iloc[i]) for e in selected_off if not pd.isna(v20[e].iloc[i])]
+        _trig = max(_sel_vols) if _sel_vols else v_nasdaq
+        dr = calculate_defense_ratio(_trig, cfg)
+    elif _vdef_mode == 'offensive_blend':
+        _sel_vols = [float(v20[e].iloc[i]) for e in selected_off if not pd.isna(v20[e].iloc[i])]
+        _max_s = max(_sel_vols) if _sel_vols else v_nasdaq
+        _a = getattr(cfg, 'vol_blend_alpha', 0.50)
+        _trig = (v_nasdaq + _a * max(0.0, _max_s - v_nasdaq)) if not pd.isna(v_nasdaq) else _max_s
+        dr = calculate_defense_ratio(_trig, cfg)
+    elif _vdef_mode == 'portfolio_target':
+        _sel_vols = [float(v20[e].iloc[i]) for e in selected_off if not pd.isna(v20[e].iloc[i])]
+        if _sel_vols:
+            _est_off = float(np.mean(_sel_vols))
+            _tgt = getattr(cfg, 'portfolio_target_vol', 0.08)
+            dr = float(np.clip(1.0 - _tgt / max(_est_off, 1e-6), cfg.def_alloc, cfg.max_def))
+        else:
+            dr = calculate_defense_ratio(v_nasdaq, cfg)
+    else:
+        dr = calculate_defense_ratio(v_nasdaq, cfg)
 
     # Layer 3.5: crisis correlation convergence boost (shared engine_core)
     # off_idx for live script: OFFENSIVE = ['纳指ETF', '中证500ETF', '黄金ETF']
@@ -250,18 +272,24 @@ def compute(nav, i, prev_sel=None, prev_pending=None, prev_pending_count=0, gap_
     if _pvd_cache["pvd_active"]:
         _nv = v20['纳指ETF'].iloc[i] if not pd.isna(v20['纳指ETF'].iloc[i]) else None
         if _nv is not None and _pvd_cache["gate_lo"][i] <= _nv <= _pvd_cache["gate_hi"][i]:
-            # 检查 top-2 momentum gap（遍历全部 ETF，与 backtest.py 口径一致）
-            _mom_vals = [(m4[e].iloc[i], e) for e in ETFS
-                         if not pd.isna(m4[e].iloc[i])]
-            if len(_mom_vals) >= 2:
-                _mom_vals.sort(key=lambda x: x[0], reverse=True)
-                _gap = _mom_vals[0][0] - _mom_vals[1][0]
-                if _gap < cfg.pvd_score_gap_threshold:
-                    pvd_df = _pvd_cache["pvd_df"]
-                    for e in list(sc.keys()):
-                        pvd_val = pvd_df[e].iloc[i] if e in pvd_df.columns else np.nan
-                        if not pd.isna(pvd_val):
-                            sc[e] += cfg.pvd_w * pvd_val
+            _pvd_mode = getattr(cfg, 'pvd_gate_mode', 'legacy')
+            _gap = float('inf')
+            if _pvd_mode == 'offensive_score_23':
+                _off_sc = sorted(sc.values(), reverse=True)
+                if len(_off_sc) > TOP_N:
+                    _gap = _off_sc[TOP_N - 1] - _off_sc[TOP_N]
+            else:
+                _mom_vals = [(m4[e].iloc[i], e) for e in ETFS
+                             if not pd.isna(m4[e].iloc[i])]
+                if len(_mom_vals) >= 2:
+                    _mom_vals.sort(key=lambda x: x[0], reverse=True)
+                    _gap = _mom_vals[0][0] - _mom_vals[1][0]
+            if _gap < cfg.pvd_score_gap_threshold:
+                pvd_df = _pvd_cache["pvd_df"]
+                for e in list(sc.keys()):
+                    pvd_val = pvd_df[e].iloc[i] if e in pvd_df.columns else np.nan
+                    if not pd.isna(pvd_val):
+                        sc[e] += cfg.pvd_w * pvd_val
 
     ranked = sorted(sc, key=lambda e: sc[e], reverse=True)
 
@@ -296,7 +324,7 @@ def compute(nav, i, prev_sel=None, prev_pending=None, prev_pending_count=0, gap_
 
     # Layer 3 + 3.5: defense ratio with crisis correlation boost
     v_nasdaq = v20['纳指ETF'].iloc[i]
-    def_r = compute_defense_with_crisis(v_nasdaq, wr_np, i, v20)
+    def_r = compute_defense_with_crisis(v_nasdaq, wr_np, i, v20, selected_off=sel)
     # 止损期：把防御下限抬到 force_def_floor(=max_def)，仍走完整分配保留进攻端敞口，
     # 与引擎 backtest.py:434 `def_ratio = max(def_ratio, max_def)` 完全一致（审计 M-2）
     if force_def_floor is not None:
@@ -307,17 +335,52 @@ def compute(nav, i, prev_sel=None, prev_pending=None, prev_pending_count=0, gap_
     inv_w = compute_inv_vol_weights(wr_np, off_indices, i, INV_VOL_W)
     wts = {e: w for e, w in zip(sel, inv_w)}
 
+    # 动态识别 6-ETF 防御层 (若数据含货基ETF则自动纳入防御列表)
+    _def_list = list(DEFENSIVE)
+    _cash_col = next((c for c in nav.columns if any(k in c for k in ('货基', '货币', '短融'))), None)
+    if _cash_col and _cash_col not in _def_list:
+        _def_list.append(_cash_col)
+    _bond_col = next((c for c in _def_list[1:] if c != _cash_col), None)
+
     # 动态hongli_ratio (shared engine_core.compute_dynamic_hongli)
-    if len(DEFENSIVE) >= 2:
+    if len(_def_list) >= 2:
         hl_vol = v20['红利低波ETF'].iloc[i]
         eff_hl_ratio = compute_dynamic_hongli(hl_vol, cfg)
     else:
         eff_hl_ratio = HONGLI_RATIO
 
-    alloc = {DEFENSIVE[0]: def_r * eff_hl_ratio} if len(DEFENSIVE) > 0 else {}
-    if len(DEFENSIVE) > 1:
-        alloc[DEFENSIVE[1]] = def_r * (1 - eff_hl_ratio)
-    off_t = 1.0 - def_r
+    # v4.7/v4.8 债熊防御路由器 (与 src/backtest.py 同口径)
+    _bond_to_cash = getattr(cfg, 'cash_base_ratio', 0.0) if _cash_col else 0.0
+    if getattr(cfg, 'bond_stress_enabled', False) and _bond_col and _bond_col in nav.columns:
+        _bm_w = getattr(cfg, 'bond_stress_mom_window', 8)
+        _bd_w = getattr(cfg, 'bond_stress_dd_window', 26)
+        _b_arr = nav[_bond_col].values
+        _b_mom = (_b_arr[i] / _b_arr[i - _bm_w] - 1.0) if i >= _bm_w else 0.0
+        _b_peak = float(np.max(_b_arr[max(0, i - _bd_w):i + 1]))
+        _b_dd = (_b_peak - float(_b_arr[i])) / _b_peak if _b_peak > 0 else 0.0
+        if _b_mom < getattr(cfg, 'bond_stress_mom_threshold', 0.0) or _b_dd > getattr(cfg, 'bond_stress_dd_threshold', 0.015):
+            _shift = float(getattr(cfg, 'bond_stress_shift', 0.80))
+            if _cash_col:
+                _bond_to_cash = max(_bond_to_cash, _shift)
+            elif '红利低波ETF' in nav.columns:
+                _hl_arr = nav['红利低波ETF'].values
+                _hl_mom = (_hl_arr[i] / _hl_arr[i - _bm_w] - 1.0) if i >= _bm_w else 0.0
+                if _hl_mom > _b_mom:
+                    eff_hl_ratio = min(float(getattr(cfg, 'bond_stress_5etf_hl_cap', 0.90)),
+                                       eff_hl_ratio + (1.0 - eff_hl_ratio) * _shift)
+
+    eff_def_r = 1.0 if not sel else def_r
+    alloc = {}
+    if len(_def_list) > 0:
+        alloc[_def_list[0]] = eff_def_r * eff_hl_ratio
+    if _bond_col and _cash_col:
+        _c_r = float(np.clip(_bond_to_cash, 0.0, 1.0))
+        _bs = eff_def_r * (1.0 - eff_hl_ratio)
+        alloc[_cash_col] = _bs * _c_r
+        alloc[_bond_col] = _bs * (1.0 - _c_r)
+    elif len(_def_list) > 1:
+        alloc[_def_list[1]] = eff_def_r * (1.0 - eff_hl_ratio)
+    off_t = 1.0 - eff_def_r
     for e, w in wts.items():
         alloc[e] = alloc.get(e, 0) + w * off_t
     # Cap only offensive ETFs, overflow -> defense
@@ -327,20 +390,49 @@ def compute(nav, i, prev_sel=None, prev_pending=None, prev_pending_count=0, gap_
             overflow += alloc[e] - MAX_SINGLE
             alloc[e] = MAX_SINGLE
     if overflow > 0:
-        def_total = sum(alloc.get(e, 0) for e in DEFENSIVE)
+        def_total = sum(alloc.get(e, 0) for e in _def_list)
         if def_total > 0:
-            for e in DEFENSIVE:
-                alloc[e] += overflow * alloc[e] / def_total
+            for e in _def_list:
+                alloc[e] = alloc.get(e, 0) + overflow * alloc.get(e, 0) / def_total
         else:
-            for e in DEFENSIVE:
-                alloc[e] += overflow / len(DEFENSIVE)
+            for e in _def_list:
+                alloc[e] = alloc.get(e, 0) + overflow / len(_def_list)
+
+    # v4.7/v4.8 QDII 513100 溢价路由 (与 src/backtest.py 同口径)
+    if getattr(cfg, 'qdii_premium_enabled', False) and alloc.get('纳指ETF', 0) > 0:
+        _prem_p = Path(getattr(cfg, 'qdii_premium_path', 'data/experiments/v4_7_fullday/premium_513100SH_latest.csv'))
+        if not _prem_p.is_absolute():
+            _prem_p = Path(__file__).resolve().parent.parent / _prem_p
+        if _prem_p.exists():
+            if not hasattr(compute, '_prem_cache') or compute._prem_cache[0] != str(_prem_p) or compute._prem_cache[3] != int(getattr(cfg, 'qdii_premium_lag_days', 2)):
+                _pdf = pd.read_csv(_prem_p)
+                _pdf['date'] = pd.to_datetime(_pdf['date'])
+                _lag_d = int(getattr(cfg, 'qdii_premium_lag_days', 2))
+                _ps_raw = _pdf.set_index('date')['premium'].sort_index()
+                _ps_eff = _ps_raw.shift(_lag_d) if _lag_d > 0 else _ps_raw
+                compute._prem_cache = (str(_prem_p), _ps_eff, _ps_raw, _lag_d)
+            _ps = compute._prem_cache[1]
+            _dt = pd.to_datetime(nav.index[i])
+            _val = _ps.reindex([_dt], method='ffill', limit=10).iloc[0]
+            if pd.notna(_val):
+                _hc = 0.0
+                for _thr, _frac in sorted(getattr(cfg, 'qdii_premium_tiers', ((0.05, 0.50),))):
+                    if float(_val) > _thr:
+                        _hc = _frac
+                if _hc > 0:
+                    _cut = alloc['纳指ETF'] * _hc
+                    alloc['纳指ETF'] -= _cut
+                    _dest = _cash_col if _cash_col else _bond_col
+                    if _dest:
+                        alloc[_dest] = alloc.get(_dest, 0) + _cut
+
     tot = sum(alloc.values())
     if tot < 1.0:
-        df_total = sum(alloc.get(e, 0) for e in DEFENSIVE)
+        df_total = sum(alloc.get(e, 0) for e in _def_list)
         if df_total > 0:
             excess = 1.0 - tot
-            for e in DEFENSIVE:
-                alloc[e] += excess * alloc[e] / df_total
+            for e in _def_list:
+                alloc[e] = alloc.get(e, 0) + excess * alloc.get(e, 0) / df_total
     return ComputeResult(alloc, sc, wr_df, m4, v20, sel, pending, pending_cnt, gap_history)
 
 def should_rebalance(curr, prev):
@@ -446,7 +538,7 @@ def print_rebalance(prev_al, curr_al):
 def main():
     p = argparse.ArgumentParser(description=f'{cfg.name} 实时调仓')
     p.add_argument('csv', nargs='?', default=None, help='CSV路径(默认取 config.nav_path)')
-    p.add_argument('--config', default='config/strategy_v4_6.yaml',
+    p.add_argument('--config', default='config/strategy_v4_7.yaml',
                    help='策略配置(默认 v4.6 生产; 回退 v4.5-pvd 用 config/strategy_v4_5_pvd.yaml)')
     p.add_argument('--verify', action='store_true', help='全量回测 vs 引擎验证')
     p.add_argument('--week', type=str, default=None, help='指定日期 YYYY-MM-DD')
@@ -457,7 +549,7 @@ def main():
     a = p.parse_args()
 
     # P0-3: 按 --config 切换生产配置 (重派生模块常量 + taper-aware 预热)
-    if a.config and a.config != 'config/strategy_v4_6.yaml':
+    if a.config and a.config != 'config/strategy_v4_7.yaml':
         _apply_cfg(load_config(PROJECT / a.config))
     csv = a.csv or cfg.nav_path
 
@@ -623,6 +715,34 @@ def main():
     if stop_loss_active:
         print(f"\n  🛑 止损触发: 当前回撤 {sl_state['drawdown']*100:.1f}% ≥ 阈值 {cfg.stop_loss*100:.0f}% "
               f"→ 持仓强制 {MAX_DEF*100:.0f}% 防御(红利低波+国债)，与回测引擎一致")
+    if getattr(cfg, 'qdii_premium_enabled', False):
+        _prem_p = Path(getattr(cfg, 'qdii_premium_path', 'data/premium_513100SH.csv'))
+        if not _prem_p.is_absolute():
+            _prem_p = Path(__file__).resolve().parent.parent / _prem_p
+        if _prem_p.exists():
+            _pdf = pd.read_csv(_prem_p)
+            _pdf['date'] = pd.to_datetime(_pdf['date'])
+            _ps_raw = _pdf.set_index('date')['premium'].sort_index()
+            _lag_d = int(getattr(cfg, 'qdii_premium_lag_days', 2))
+            _ps_eff = _ps_raw.shift(_lag_d) if _lag_d > 0 else _ps_raw
+            _sig_dt = pd.to_datetime(df.index[idx])
+            _latest_prem_dt = _ps_raw.index.max()
+            _stale_days = (_sig_dt - _latest_prem_dt).days
+            if _stale_days > 7:
+                print(f"\n  ⚠️ [告警] 513100 溢价数据已陈旧 ({_latest_prem_dt.date()}, 落后 {_stale_days} 天)，请先运行 weekly_refresh.py 更新！")
+            _val = _ps_eff.reindex([_sig_dt], method='ffill', limit=10).iloc[0]
+            if pd.notna(_val):
+                _hc = 0.0
+                for _thr, _frac in sorted(getattr(cfg, 'qdii_premium_tiers', ((0.05, 0.50),))):
+                    if float(_val) > _thr:
+                        _hc = _frac
+                _dest_name = '货基ETF (511880.SH)' if getattr(cfg, 'cash_etf_enabled', False) else '国债ETF (511010.SH)'
+                if _hc > 0:
+                    print(f"\nQDII 溢价路由 (513100, T-{_lag_d}官方): 溢价 {float(_val)*100:+.2f}% → 触发纳指折减 {_hc*100:.0f}%，折减仓位转入 {_dest_name}")
+                else:
+                    print(f"\nQDII 溢价路由 (513100, T-{_lag_d}官方): 溢价 {float(_val)*100:+.2f}% → 未触发折减")
+        else:
+            print(f"\n  ⚠️ [告警] 513100 溢价文件缺失: {_prem_p}")
     print(f"\n-- 下周一持仓 --")
     print(fmt_alloc(alloc, a.amount))
 

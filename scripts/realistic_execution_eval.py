@@ -12,7 +12,7 @@
 
 用法:
     .venv/bin/python scripts/realistic_execution_eval.py
-    .venv/bin/python scripts/realistic_execution_eval.py --config config/strategy_v4_6.yaml
+    .venv/bin/python scripts/realistic_execution_eval.py --config config/strategy_v4_7.yaml
 """
 
 from __future__ import annotations
@@ -110,7 +110,7 @@ def eval_monday_execution(cfg, base_ns: pd.DataFrame, weekly_nav: pd.DataFrame) 
 
 def main() -> None:
     parser = argparse.ArgumentParser(description="实盘执行真实性 & 因子口径审计")
-    parser.add_argument("--config", default="config/strategy_v4_6.yaml")
+    parser.add_argument("--config", default="config/strategy_v4_7.yaml")
     args = parser.parse_args()
 
     cfg = load_config(PROJECT / args.config)

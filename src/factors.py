@@ -87,11 +87,20 @@ def calculate_momentum_ewma(weekly_nav: pd.DataFrame, halflife: int = 8) -> pd.D
     return mom
 
 
-def calculate_volatility_tapered(weekly_nav, window=14, taper=5):
-    """Tapered rolling vol: window with oldest `taper` weeks linearly down-weighted."""
+def calculate_volatility_tapered(weekly_nav, window=14, taper=5, lag_fix=False):
+    """Tapered rolling vol: window with oldest `taper` weeks linearly down-weighted.
+
+    lag_fix=False (legacy v4.3-v4.6): pct_change() 首行 NaN 导致切片 [i-window:i] 隐性多滞后 1 周。
+    lag_fix=True  (v4.7): 使用 np.diff(prices)/prices[:-1]，与 calculate_volatility / momentum 严格同周对齐。
+    """
     import numpy as np
-    w_rets = weekly_nav.pct_change().values
-    n, k = w_rets.shape
+    if lag_fix:
+        prices = weekly_nav.values
+        w_rets = np.diff(prices, axis=0) / prices[:-1]
+        n, k = prices.shape
+    else:
+        w_rets = weekly_nav.pct_change().values
+        n, k = w_rets.shape
     weights = np.ones(window)
     for t in range(taper):
         weights[t] = (t + 1.0) / (taper + 1.0)
@@ -264,7 +273,8 @@ def compute_all_factors(
         if vol_taper_on:
             tw = config.get('factors', {}).get('vol_taper_window', 14)
             tl = config.get('factors', {}).get('vol_taper_len', 5)
-            volatility = calculate_volatility_tapered(weekly_nav, window=tw, taper=tl)
+            tlag = config.get('factors', {}).get('vol_taper_lag_fix', False)
+            volatility = calculate_volatility_tapered(weekly_nav, window=tw, taper=tl, lag_fix=tlag)
         else:
             volatility = calculate_volatility(weekly_nav, window=vol_window, ddof=vol_ddof)
 
