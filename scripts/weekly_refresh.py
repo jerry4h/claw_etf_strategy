@@ -72,6 +72,7 @@ LOG_FILE = ROOT / 'output' / f"refresh_log_{datetime.now().strftime('%Y%m%d')}.l
 # 刻意用显式文件而非目录 output/national_team: data/national_team/ 已被 .gitignore
 # 整体忽略(份额明细敏感), 目录通配会在将来新增产物时静默提交未预期的文件。
 DAILY_NAV_FILE = DATA_DIR / 'all_etfs_daily_nav.csv'
+PREMIUM_513100_FILE = ROOT / 'data' / 'premium_513100SH.csv'
 
 GIT_PATHS = [
     'data/all_etfs_nav_latest.csv',
@@ -254,10 +255,6 @@ def step1_update_nav(force: bool):
 
 
 def step2_update_cache():
-        _, _msg2b = step2b_update_daily_nav()
-        log(f'  [Step 2b] {_msg2b}')
-        _, _msg2c = step2c_update_513100_premium()
-        log(f'  [Step 2c] {_msg2c}')
     """5 只资产池 ETF 的 fund_daily 日频缓存增量补齐（追加写，不重写既有行）。
     返回 (added_dict, detail)。"""
     cap_str = end_cap().strftime('%Y%m%d')
@@ -517,6 +514,11 @@ def main() -> int:
         log('Step 2/6: tushare_cache 日频增量补齐')
         cache_added, detail = step2_update_cache()
         results.append(('2 缓存增量', detail)); log(f"  ✅ {detail}")
+
+        _, _msg2b = step2b_update_daily_nav()
+        log(f'  [Step 2b] {_msg2b}')
+        _, _msg2c = step2c_update_513100_premium()
+        log(f'  [Step 2c] {_msg2c}')
 
         log('Step 2.5/6: 主力ETF份额追踪增量更新 (soft)')
         detail = _step2_5_national_team_share()
