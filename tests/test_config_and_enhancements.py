@@ -155,6 +155,10 @@ class TestFieldCompleteness:
         safe_defaults = {
             'name', 'version',  # identity
             'nav_path', 'pe_path', 'start_date', 'end_date',  # data paths
+            'daily_nav_path',  # v4.8 optional daily NAV path
+            # v4.8: hongli_gear 三档阶梯 — 默认关；YAML 段 hongli_gear 可启用
+            'hongli_gear_enabled', 'hongli_gear_levels', 'hongli_gear_deadband',
+            'hongli_gear_emergency_exit', 'hongli_gear_extra_fee',
             'risk_free_rate',  # reporting
             # Ambiguous: YAML value == dataclass default (verified in other test)
             'top_n', 'trend_confirm_weeks', 'mom_window', 'vol_window',
@@ -220,6 +224,15 @@ class TestFieldCompleteness:
             'directed_boost_enabled', 'directed_boost_threshold', 'directed_boost_slope',
             'directed_boost_corr_split',
             'pe_defense_enabled', 'pe_defense_pct_threshold', 'pe_defense_delta',
+            # v4.7: 多腿波动防御 + 6-ETF 货基/债压路由 + QDII 溢价路由 (v4_1 YAML 无此段 → 默认值)
+            'vol_taper_lag_fix', 'pvd_gate_mode', 'vol_defense_mode',
+            'portfolio_target_vol', 'vol_blend_alpha', 'track_weight_drift',
+            'cash_etf_enabled', 'cash_base_ratio', 'cash_synthetic_annual_rate',
+            'bond_stress_enabled', 'bond_stress_mom_window', 'bond_stress_mom_threshold',
+            'bond_stress_dd_window', 'bond_stress_dd_threshold', 'bond_stress_shift',
+            'bond_stress_5etf_hl_cap',
+            'qdii_premium_enabled', 'qdii_premium_path', 'qdii_premium_tiers',
+            'qdii_premium_lag_days',
         }
 
         mismatches = []

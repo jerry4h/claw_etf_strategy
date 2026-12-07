@@ -62,7 +62,7 @@ from src.data_loader import _ETF_CACHE_CODE_MAP  # noqa: E402  ETF名 -> '513100
 DATA_DIR = ROOT / 'data'
 NAV_FILE = DATA_DIR / 'all_etfs_nav_latest.csv'
 CACHE_DIR = DATA_DIR / 'experiments' / 'tushare_cache'
-DASHBOARD_CFG = ROOT / 'config' / 'strategy_v4_7.yaml'
+DASHBOARD_CFG = ROOT / 'config' / 'strategy_v4_8.yaml'
 LOCK_FILE = Path('/tmp/claw_refresh.lock')
 LOCK_MAX_AGE_SEC = 2 * 3600
 LOG_FILE = ROOT / 'output' / f"refresh_log_{datetime.now().strftime('%Y%m%d')}.log"
@@ -74,9 +74,16 @@ LOG_FILE = ROOT / 'output' / f"refresh_log_{datetime.now().strftime('%Y%m%d')}.l
 DAILY_NAV_FILE = DATA_DIR / 'all_etfs_daily_nav.csv'
 PREMIUM_513100_FILE = ROOT / 'data' / 'premium_513100SH.csv'
 
+HYBRID_WEEKLY_FILE = DATA_DIR / 'hybrid_weekly_div10v21.csv'
+HYBRID_DAILY_FILE = DATA_DIR / 'hybrid_daily_div10v21.csv'
+DIV10_DAILY_SRC = Path('/home/ubuntu/personal_div10/div10_v21_daily_nav.csv')
+
 GIT_PATHS = [
     'data/all_etfs_nav_latest.csv',
     'data/all_etfs_daily_nav.csv',
+    'data/hybrid_weekly_div10v21.csv',
+    'data/hybrid_daily_div10v21.csv',
+    'data/premium_513100SH.csv',
     'data/experiments/tushare_cache',
     'index.html',
     'dashboard/data.json',
@@ -364,6 +371,49 @@ def step2c_update_513100_premium():
     return added, f"513100 溢价追加 {added} 天 → {comb['date'].iloc[-1]} (最新溢价 {comb['premium'].iloc[-1]*100:+.2f}%)"
 
 
+def step2d_sync_hybrid_div10():
+    """同步 v4.8 混合净值文件 (hybrid_weekly_div10v21.csv & hybrid_daily_div10v21.csv)。
+    若周/日频 ETF 数据有新增行，平滑同步其他 4 只 ETF 并拼接最新 Div10 v2.1 日净值(若可用)，
+    保持 v4.8 生产数据与全市场 ETF 日期严格对齐。"""
+    if not HYBRID_WEEKLY_FILE.exists() or not NAV_FILE.exists():
+        return 0, '混合净值文件或基础 NAV 不存在，跳过'
+    raw_w = pd.read_csv(NAV_FILE, parse_dates=['日期']).set_index('日期').sort_index()
+    old_hw = pd.read_csv(HYBRID_WEEKLY_FILE, parse_dates=['日期']).set_index('日期').sort_index()
+    div10_d = None
+    if DIV10_DAILY_SRC.exists():
+        _d = pd.read_csv(DIV10_DAILY_SRC)
+        _d[_d.columns[0]] = pd.to_datetime(_d[_d.columns[0]])
+        div10_d = _d.set_index(_d.columns[0])[_d.columns[1]].sort_index()
+    if raw_w.index.max() <= old_hw.index.max() and (div10_d is None or div10_d.index.max() <= old_hw.index.max()):
+        return 0, f'v4.8 混合净值已最新（{old_hw.index.max():%Y-%m-%d}），跳过'
+    w_hyb = raw_w.copy()
+    if div10_d is not None:
+        div10_w = div10_d.reindex(raw_w.index, method='ffill')
+        fv_w = div10_w.first_valid_index()
+        scale_w = raw_w.loc[fv_w, '红利低波ETF'] / div10_w.loc[fv_w]
+        w_hyb.loc[fv_w:, '红利低波ETF'] = div10_w.loc[fv_w:] * scale_w
+    else:
+        common = old_hw.index.intersection(w_hyb.index)
+        w_hyb.loc[common, '红利低波ETF'] = old_hw.loc[common, '红利低波ETF']
+    added_w = max(0, len(w_hyb) - len(old_hw))
+    w_hyb.reset_index().to_csv(HYBRID_WEEKLY_FILE, index=False)
+    if DAILY_NAV_FILE.exists():
+        raw_d = pd.read_csv(DAILY_NAV_FILE)
+        dcol = raw_d.columns[0]
+        raw_d[dcol] = pd.to_datetime(raw_d[dcol])
+        raw_d = raw_d.set_index(dcol).sort_index()
+        d_hyb = raw_d.copy()
+        if div10_d is not None:
+            div10_al = div10_d.reindex(d_hyb.index, method='ffill')
+            fv_d = div10_al.first_valid_index()
+            scale_d = raw_d.loc[fv_d, '红利低波ETF'] / div10_al.loc[fv_d]
+            d_hyb.loc[fv_d:, '红利低波ETF'] = div10_al.loc[fv_d:] * scale_d
+        dt_days = (d_hyb.index - d_hyb.index[0]).days.to_numpy(dtype=float)
+        d_hyb['货基ETF'] = (1.0 + 0.022) ** (dt_days / 365.25)
+        d_hyb.reset_index().to_csv(HYBRID_DAILY_FILE, index=False)
+    return added_w, f'v4.8 混合净值同步至 {w_hyb.index.max():%Y-%m-%d} (新增 {added_w} 周)'
+
+
 def _step2_5_national_team_share() -> str:
     """Soft failure 调用份额追踪采集脚本（增量模式）。失败仅警告，不阻塞主管线。"""
     script = ROOT / 'scripts' / 'fetch_national_team_share.py'
@@ -519,6 +569,8 @@ def main() -> int:
         log(f'  [Step 2b] {_msg2b}')
         _, _msg2c = step2c_update_513100_premium()
         log(f'  [Step 2c] {_msg2c}')
+        _, _msg2d = step2d_sync_hybrid_div10()
+        log(f'  [Step 2d] {_msg2d}')
 
         log('Step 2.5/6: 主力ETF份额追踪增量更新 (soft)')
         detail = _step2_5_national_team_share()

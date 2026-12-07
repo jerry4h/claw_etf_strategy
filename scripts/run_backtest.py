@@ -26,8 +26,8 @@ def main():
         description='虾池ETF轮动策略 — 单次回测'
     )
     parser.add_argument(
-        '--config', type=str, default='config/strategy_v4_7.yaml',
-        help='策略配置文件路径（默认: config/strategy_v4_7.yaml）'
+        '--config', type=str, default='config/strategy_v4_8.yaml',
+        help='策略配置文件路径（默认: config/strategy_v4_8.yaml）'
     )
     parser.add_argument(
         '--start', type=str, default=None,

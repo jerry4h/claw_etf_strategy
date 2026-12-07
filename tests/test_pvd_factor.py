@@ -207,8 +207,8 @@ class TestV45PvdProductionPin:
         """生产入口脚本默认 config 不低于 v4.5-pvd (v4.6 已接续, 防默认路径回退)."""
         for script in ('run_backtest.py', 'rebalance_live.py'):
             src = (PROJECT / 'scripts' / script).read_text(encoding='utf-8')
-            assert 'strategy_v4_6.yaml' in src, \
-                f"{script} 未引用 v4.6 生产配置"
+            assert any(v in src for v in ('strategy_v4_6.yaml', 'strategy_v4_7.yaml', 'strategy_v4_8.yaml')), \
+                f"{script} 未引用 >=v4.6 生产配置"
 
 
 # ============================================================

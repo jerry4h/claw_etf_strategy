@@ -35,7 +35,7 @@ from src.utils import compute_sharpe, annualize_return
 from src.factors import (calculate_momentum, calculate_volatility, calculate_momentum_ewma,
                          calculate_volatility_ewma, calculate_volatility_tapered,
                          compute_pvd_factor, calculate_pe_percentile)
-from src.strategy import load_config, calculate_defense_ratio, check_stop_loss
+from src.strategy import load_config, calculate_defense_ratio, check_stop_loss, apply_hongli_gear_dict
 from src.engine_core import (
     compute_crisis_boost, compute_crisis_boost_directed, compute_dynamic_hongli,
     compute_inv_vol_weights, compute_score_margin,
@@ -79,7 +79,7 @@ def _apply_cfg(c):
 
 # 默认生产 config = v4.6 (定向 boost 分级应用, 完整对抗管线通过); main() 可用 --config 切换
 # (回退前代 v4.5-pvd: config/strategy_v4_5_pvd.yaml)
-_apply_cfg(load_config(PROJECT / 'config/strategy_v4_7.yaml'))
+_apply_cfg(load_config(PROJECT / 'config/strategy_v4_8.yaml'))
 
 STATE_FILE = PROJECT / 'data' / '.last_alloc.json'
 
@@ -106,7 +106,14 @@ def save_state(alloc: dict):
 
 def load(csv):
     """Load NAV data using shared load_nav_data() for consistent cleaning."""
-    return load_nav_data(csv)
+    df = load_nav_data(csv)
+    if getattr(cfg, 'cash_etf_enabled', False) and not any(
+        any(k in col for k in ('货基', '货币', '短融')) for col in df.columns
+    ):
+        _r_w = (1.0 + getattr(cfg, 'cash_synthetic_annual_rate', 0.020)) ** (1.0 / 52.0) - 1.0
+        df = df.copy()
+        df['货基ETF'] = 100.0 * ((1.0 + _r_w) ** np.arange(len(df)))
+    return df
 
 # --- PVD 模块级缓存（engine_factors 首次加载后复用）---
 _pvd_cache = {"loaded": False, "pvd_df": None, "pvd_active": False,
@@ -261,10 +268,11 @@ class ComputeResult(NamedTuple):
     pending: frozenset | None  # trend confirmation pending set
     pending_count: int     # pending weeks counter
     gap_history: list      # dynamic margin gap history
+    hl_gear: float | None = None  # v4.8: quantized hongli/Div10 gear state
 
 
 def compute(nav, i, prev_sel=None, prev_pending=None, prev_pending_count=0, gap_history=None,
-            force_def_floor=None):
+            force_def_floor=None, prev_hl_gear=None):
     wr_df, wr_np, m4, v20 = engine_factors(nav)
     sc = {e: s for e in OFFENSIVE if (s := score_etf(e, m4, v20, i)) is not None}
 
@@ -398,6 +406,12 @@ def compute(nav, i, prev_sel=None, prev_pending=None, prev_pending_count=0, gap_
             for e in _def_list:
                 alloc[e] = alloc.get(e, 0) + overflow / len(_def_list)
 
+    # v4.8 红利低波/自建Div10 三档阶梯量化 (与 src/backtest.py 同口径)
+    _hl_col = _def_list[0] if _def_list else None
+    alloc, _new_hl_gear = apply_hongli_gear_dict(
+        alloc, prev_hl_gear, _hl_col, _bond_col, _cash_col, cfg
+    )
+
     # v4.7/v4.8 QDII 513100 溢价路由 (与 src/backtest.py 同口径)
     if getattr(cfg, 'qdii_premium_enabled', False) and alloc.get('纳指ETF', 0) > 0:
         _prem_p = Path(getattr(cfg, 'qdii_premium_path', 'data/experiments/v4_7_fullday/premium_513100SH_latest.csv'))
@@ -433,7 +447,7 @@ def compute(nav, i, prev_sel=None, prev_pending=None, prev_pending_count=0, gap_
             excess = 1.0 - tot
             for e in _def_list:
                 alloc[e] = alloc.get(e, 0) + excess * alloc.get(e, 0) / df_total
-    return ComputeResult(alloc, sc, wr_df, m4, v20, sel, pending, pending_cnt, gap_history)
+    return ComputeResult(alloc, sc, wr_df, m4, v20, sel, pending, pending_cnt, gap_history, _new_hl_gear)
 
 def should_rebalance(curr, prev):
     if not prev:
@@ -461,24 +475,30 @@ def replay_stop_loss_state(df, upto_idx):
     in_sl = False
     sl_weeks = 0
     triggers = 0
+    prev_hl_gear = None
     for i in range(start, min(upto_idx, len(df) - 1)):
         result = compute(df, i, prev_sel=prev_sel, prev_pending=prev_pending,
-                         prev_pending_count=prev_pending_count, gap_history=gap_hist)
+                         prev_pending_count=prev_pending_count, gap_history=gap_hist,
+                         prev_hl_gear=prev_hl_gear)
         al = result.alloc
         if not al:
             continue
+        _step_gear = result.hl_gear
         if not in_sl and check_stop_loss(nav, peak, cfg.stop_loss):
             in_sl = True
             sl_weeks = 0
             triggers += 1
         if in_sl:
             # 止损期走完整分配(force_def_floor=max_def)，保留 1-max_def 进攻敞口，与引擎一致(审计 M-2)
-            al = compute(df, i, prev_sel=prev_sel, prev_pending=prev_pending,
-                         prev_pending_count=prev_pending_count, gap_history=gap_hist,
-                         force_def_floor=MAX_DEF).alloc
+            _sl_res = compute(df, i, prev_sel=prev_sel, prev_pending=prev_pending,
+                              prev_pending_count=prev_pending_count, gap_history=gap_hist,
+                              force_def_floor=MAX_DEF, prev_hl_gear=prev_hl_gear)
+            al = _sl_res.alloc
+            _step_gear = _sl_res.hl_gear
             sl_weeks += 1
             if sl_weeks >= cfg.recovery_weeks:
                 in_sl = False
+        prev_hl_gear = _step_gear
         do, _ = should_rebalance(al, prev_al)
         if not do:
             al = prev_al
@@ -496,15 +516,17 @@ def replay_stop_loss_state(df, upto_idx):
     # upto_idx 周(下周一持仓)的判定：仍在止损期 或 当前回撤触发阈值
     should_stop = bool(in_sl or check_stop_loss(nav, peak, cfg.stop_loss))
     return {'should_stop': should_stop, 'in_recovery': in_sl, 'nav': nav,
-            'peak': peak, 'drawdown': dd, 'triggers': triggers}
+            'peak': peak, 'drawdown': dd, 'triggers': triggers, 'hl_gear': prev_hl_gear}
 
-def fmt_alloc(alloc, amount=500000):
+def fmt_alloc(alloc, amount=1000000):
     lines = []
-    for e in ETFS:
+    ordered = list(ETFS) + [e for e in alloc if e not in ETFS]
+    for e in ordered:
         w = alloc.get(e, 0)
         if w > 0.001:
-            lines.append(f"  {e:<10s} {w*100:>5.1f}%  ~ {w*amount:>8,.0f}元")
-    lines.append(f"  {'合计':<10s} {sum(alloc.values())*100:>5.1f}%")
+            tag = " [自建Div10 v2.1十股]" if (e == '红利低波ETF' and getattr(cfg, 'hongli_gear_enabled', False)) else ""
+            lines.append(f"  {e:<10s} {w*100:>5.1f}%  ~ {w*amount:>9,.0f}元{tag}")
+    lines.append(f"  {'合计':<10s} {sum(alloc.values())*100:>5.1f}%  ~ {sum(alloc.values())*amount:>9,.0f}元")
     return '\n'.join(lines)
 
 def print_scores(sc, m4, v20, idx, actual_sel=None):
@@ -538,18 +560,18 @@ def print_rebalance(prev_al, curr_al):
 def main():
     p = argparse.ArgumentParser(description=f'{cfg.name} 实时调仓')
     p.add_argument('csv', nargs='?', default=None, help='CSV路径(默认取 config.nav_path)')
-    p.add_argument('--config', default='config/strategy_v4_7.yaml',
-                   help='策略配置(默认 v4.6 生产; 回退 v4.5-pvd 用 config/strategy_v4_5_pvd.yaml)')
+    p.add_argument('--config', default='config/strategy_v4_8.yaml',
+                   help='策略配置(默认 v4.8 生产; 回退 v4.7 用 config/strategy_v4_7.yaml)')
     p.add_argument('--verify', action='store_true', help='全量回测 vs 引擎验证')
     p.add_argument('--week', type=str, default=None, help='指定日期 YYYY-MM-DD')
-    p.add_argument('--amount', type=float, default=500000, help='总资金(元)')
+    p.add_argument('--amount', type=float, default=1000000, help='总资金(元, 默认 100 万)')
     p.add_argument('--save-state', action='store_true', help='确认调仓并保存状态')
     p.add_argument('--premium-check', action='store_true',
                    help='调仓日溢价哨兵: 拉取QDII最新溢价并提示(只提示不自动切换, 任务22)')
     a = p.parse_args()
 
     # P0-3: 按 --config 切换生产配置 (重派生模块常量 + taper-aware 预热)
-    if a.config and a.config != 'config/strategy_v4_7.yaml':
+    if a.config and a.config != 'config/strategy_v4_8.yaml':
         _apply_cfg(load_config(PROJECT / a.config))
     csv = a.csv or cfg.nav_path
 
@@ -563,12 +585,15 @@ def main():
         prev_pending = None; prev_pending_count = 0; gap_hist = []
         # Stop-loss state (mirrors backtest engine)
         in_stop_loss = False; stop_loss_weeks = 0; stop_loss_count = 0
+        prev_hl_gear = None
         for i in range(_START_IDX, n - 1):
             result = compute(df, i, prev_sel=prev_sel, prev_pending=prev_pending,
-                             prev_pending_count=prev_pending_count, gap_history=gap_hist)
+                             prev_pending_count=prev_pending_count, gap_history=gap_hist,
+                             prev_hl_gear=prev_hl_gear)
             al = result.alloc
             if not al:
                 continue
+            _step_gear = result.hl_gear
             # --- Stop-loss check (P1-4: mirrors engine logic) ---
             if not in_stop_loss and check_stop_loss(nav, peak, cfg.stop_loss):
                 in_stop_loss = True
@@ -576,12 +601,15 @@ def main():
                 stop_loss_count += 1
             if in_stop_loss:
                 # 止损期走完整分配(force_def_floor=max_def)，保留进攻敞口，与引擎/主路径一致(审计 M-2)
-                al = compute(df, i, prev_sel=prev_sel, prev_pending=prev_pending,
-                             prev_pending_count=prev_pending_count, gap_history=gap_hist,
-                             force_def_floor=MAX_DEF).alloc
+                _sl_res = compute(df, i, prev_sel=prev_sel, prev_pending=prev_pending,
+                                  prev_pending_count=prev_pending_count, gap_history=gap_hist,
+                                  force_def_floor=MAX_DEF, prev_hl_gear=prev_hl_gear)
+                al = _sl_res.alloc
+                _step_gear = _sl_res.hl_gear
                 stop_loss_weeks += 1
                 if stop_loss_weeks >= cfg.recovery_weeks:
                     in_stop_loss = False
+            prev_hl_gear = _step_gear
             do, mc = should_rebalance(al, prev_al)
             if not do:
                 al = prev_al
@@ -593,6 +621,9 @@ def main():
             turnover = sum(abs(al.get(e, 0) - prev_al.get(e, 0))
                            for e in set(al) | set(prev_al))
             fee_cost = turnover * FEE
+            _hl_ef = float(getattr(cfg, 'hongli_gear_extra_fee', 0.0))
+            if i > _START_IDX and getattr(cfg, 'hongli_gear_enabled', False) and _hl_ef > 0.0:
+                fee_cost += abs(al.get('红利低波ETF', 0.0) - prev_al.get('红利低波ETF', 0.0)) * _hl_ef
             nav *= (1 + wr - fee_cost)
             peak = max(peak, nav)
             dd = (peak - nav) / peak
@@ -653,8 +684,14 @@ def main():
         prev_pending_count = _prev_pending_count
         prev_gap_hist = gap_hist_replay
 
+    # --- 单层止损 + v4.8 三档阶梯状态全历史回放（与回测引擎 100% 同口径）---
+    sl_state = replay_stop_loss_state(df, idx)
+    stop_loss_active = sl_state['should_stop']
+    prev_hl_gear = sl_state.get('hl_gear')
+
     _main_result = compute(
-        df, idx, prev_sel=prev_sel, prev_pending=prev_pending, prev_pending_count=prev_pending_count, gap_history=prev_gap_hist
+        df, idx, prev_sel=prev_sel, prev_pending=prev_pending, prev_pending_count=prev_pending_count,
+        gap_history=prev_gap_hist, prev_hl_gear=prev_hl_gear
     )
     alloc, sc, wr, m4, v20, actual_sel = (
         _main_result.alloc, _main_result.scores, _main_result.weekly_rets,
@@ -664,14 +701,13 @@ def main():
         print("[ERROR] 无法计算")
         return
 
-    # --- 单层止损检查（审计 H2：与回测引擎一致，防止实盘推荐遗漏核心风控）---
-    sl_state = replay_stop_loss_state(df, idx)
-    stop_loss_active = sl_state['should_stop']
     if stop_loss_active:
         # 止损期走完整分配(force_def_floor=max_def)，保留进攻敞口，与引擎一致(审计 M-2)
-        alloc = compute(df, idx, prev_sel=prev_sel, prev_pending=prev_pending,
-                        prev_pending_count=prev_pending_count, gap_history=prev_gap_hist,
-                        force_def_floor=MAX_DEF).alloc
+        _sl_main = compute(df, idx, prev_sel=prev_sel, prev_pending=prev_pending,
+                           prev_pending_count=prev_pending_count, gap_history=prev_gap_hist,
+                           force_def_floor=MAX_DEF, prev_hl_gear=prev_hl_gear)
+        alloc = _sl_main.alloc
+        _main_result = _sl_main
 
     _vol_desc = (f"tapered_vol{cfg.vol_taper_window}+{cfg.vol_taper_len}" if cfg.vol_taper_enabled
                  else (f"ewma_vol(hl={cfg.ewma_vol_halflife})" if cfg.ewma_factors_enabled
@@ -745,6 +781,13 @@ def main():
             print(f"\n  ⚠️ [告警] 513100 溢价文件缺失: {_prem_p}")
     print(f"\n-- 下周一持仓 --")
     print(fmt_alloc(alloc, a.amount))
+    if getattr(cfg, 'hongli_gear_enabled', False):
+        _hl_w = alloc.get('红利低波ETF', 0.0)
+        _hl_amt = _hl_w * a.amount
+        _lvls = "/".join(f"{x*100:.0f}%" for x in cfg.hongli_gear_levels)
+        print(f"\n  [v4.8 Div10 三档阶梯] 档位={_lvls} (死区±{cfg.hongli_gear_deadband*100:.0f}%, 紧急清仓<={cfg.hongli_gear_emergency_exit*100:.0f}%)")
+        print(f"  → 本周目标档位: {_hl_w*100:.0f}% (~¥{_hl_amt:,.0f}) | 如需生成/核对 10 只排雷个股手数:")
+        print(f"    /home/ubuntu/ashare_qdlv20/.venv/bin/python /home/ubuntu/personal_div10/run_div10_etf.py --capital {int(round(_hl_amt))}")
 
     if prev_al:
         _, cur_mc = should_rebalance(alloc, prev_al)

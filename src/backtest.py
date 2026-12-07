@@ -23,7 +23,7 @@ from src.engine_core import (
 from src.strategy import (
     StrategyConfig, load_config,
     score_offensive, select_top, calculate_defense_ratio,
-    allocate, check_rebalance, check_stop_loss,
+    allocate, apply_hongli_gear, check_rebalance, check_stop_loss,
     check_stop_loss_tiered, check_stop_loss_ptiered, MarketState,
     detect_market_state, check_stop_loss_stateful,
     apply_max_alloc_cap,
@@ -332,7 +332,8 @@ def run_backtest(
     nav = 1.0
     peak = 1.0
     last_alloc = np.zeros(n_etfs)
-    last_selected = None  # 上一次选中的进攻 ETF（用于 score_margin 过滤）
+    last_selected = None
+    prev_hl_gear = None  # 上一次选中的进攻 ETF（用于 score_margin 过滤）
     pending_selected = None  # 趋势确认：候选进攻对（indices frozenset）
     pending_count = 0        # 候选对连续保持的周数
     gap_history = []
@@ -717,6 +718,13 @@ def run_backtest(
                 bond_to_cash_ratio=_bond_to_cash,
             )
 
+        # --- v4.8 红利低波/自建Div10 三档阶梯量化 (严守宏观防御总仓, 消除微调碎单) ---
+        _hl_idx_gear = def_idx[0] if def_idx else None
+        if getattr(config, 'hongli_gear_enabled', False) and _hl_idx_gear is not None:
+            alloc, prev_hl_gear = apply_hongli_gear(
+                alloc, prev_hl_gear, _hl_idx_gear, _bond_idx, _cash_idx, config
+            )
+
         # --- v4.7/v4.8 QDII 513100 溢价路由 (纳指溢价超阈值时按阶梯折减并转入低波防御资产) ---
         if _qdii_premium_values is not None and alloc[NASDAQ_IDX] > 0:
             _pv = _qdii_premium_values[i]
@@ -753,6 +761,14 @@ def run_backtest(
         # --- 调仓手续费 ---
         turnover = np.sum(np.abs(alloc - last_alloc))
         fee_cost = turnover * config.fee_rate
+        _hl_extra_fee = float(getattr(config, 'hongli_gear_extra_fee', 0.0))
+        if (
+            i > start_idx
+            and getattr(config, 'hongli_gear_enabled', False)
+            and _hl_extra_fee > 0.0
+            and _hl_idx_gear is not None
+        ):
+            fee_cost += abs(float(alloc[_hl_idx_gear] - last_alloc[_hl_idx_gear])) * _hl_extra_fee
 
         # --- 周收益 ---
         wret = sum(
@@ -824,12 +840,24 @@ def run_backtest(
     if daily_nav_path is not None:
         _daily_path = Path(daily_nav_path)
     elif data_path is None:
-        _default_daily = project_root / 'data' / 'all_etfs_daily_nav.csv'
-        if _default_daily.exists():
-            _daily_path = _default_daily
+        _cfg_daily = getattr(config, 'daily_nav_path', None)
+        if _cfg_daily:
+            _dp = Path(_cfg_daily)
+            if not _dp.is_absolute():
+                _dp = project_root / _dp
+            if _dp.exists():
+                _daily_path = _dp
+        if _daily_path is None:
+            _default_daily = project_root / 'data' / 'all_etfs_daily_nav.csv'
+            if _default_daily.exists():
+                _daily_path = _default_daily
 
     if _daily_path is not None and _daily_path.exists():
         _daily_df = pd.read_csv(_daily_path, index_col=0, parse_dates=True)
+        if getattr(config, 'cash_etf_enabled', False) and '货基ETF' in etf_names and '货基ETF' not in _daily_df.columns:
+            _dt_days = (_daily_df.index - _daily_df.index[0]).days.to_numpy(dtype=float)
+            _daily_df = _daily_df.copy()
+            _daily_df['货基ETF'] = (1.0 + getattr(config, 'cash_synthetic_annual_rate', 0.020)) ** (_dt_days / 365.25)
         daily_nav_series = compute_daily_nav_curve(
             nav_df_result, w_index, _daily_df, etf_names=etf_names
         )

@@ -241,6 +241,12 @@ class StrategyConfig:
     qdii_premium_path: str = 'data/experiments/v4_7_fullday/premium_513100SH_latest.csv'
     qdii_premium_tiers: tuple = ((0.05, 0.50),)  # ((溢价阈值, 纳指仓位折减比例), ...)
     qdii_premium_lag_days: int = 2               # QDII 官方净值披露滞后保护(默认 T-2 交易日, 零前视)
+    # === v4.8 红利低波/自建Div10 三档阶梯量化 (防个股碎单换手, 严守宏观防线) ===
+    hongli_gear_enabled: bool = False
+    hongli_gear_levels: tuple = (0.32, 0.16, 0.0)   # (高档, 中档, 清仓档)
+    hongli_gear_deadband: float = 0.11              # 换档死区 (抑制微调碎单)
+    hongli_gear_emergency_exit: float = 0.05        # 原始仓位 <= 该阈值直接清仓 (不被死区卡住)
+    hongli_gear_extra_fee: float = 0.0              # 个股腿调仓额外单边冲击/印花税摩擦 (如 0.0015)
 
     # === PE 估值防御调制 (v4.6) === DISABLED by default
     # E2 依据: exp_pe_defense_e2.md — pe_pct(t-1)>阈值 时 def_ratio +δ (封顶 max_def)
@@ -250,6 +256,7 @@ class StrategyConfig:
 
     # 数据路径
     nav_path: str = 'data/all_etfs_nav_2013_2026_h20269_scaled.csv'
+    daily_nav_path: str | None = None
     pe_path: str = 'data/300etf_pe_percentile_weekly.csv'
     start_date: str | None = None
     end_date: str | None = None
@@ -370,6 +377,9 @@ def load_config(config_path: str | Path) -> StrategyConfig:
     qdii_prem_cfg = raw.get('qdii_premium', {})
     _raw_tiers = qdii_prem_cfg.get('tiers', [[0.05, 0.50]])
     _parsed_tiers = tuple((float(t[0]), float(t[1])) for t in _raw_tiers)
+    hl_gear_cfg = raw.get('hongli_gear', {})
+    _raw_levels = hl_gear_cfg.get('levels', [0.32, 0.16, 0.0])
+    _parsed_levels = tuple(float(x) for x in _raw_levels)
     data_cfg = raw.get('data', {})
     reporting = raw.get('reporting', {})
 
@@ -573,6 +583,11 @@ def load_config(config_path: str | Path) -> StrategyConfig:
         qdii_premium_path=qdii_prem_cfg.get('path', 'data/experiments/v4_7_fullday/premium_513100SH_latest.csv'),
         qdii_premium_tiers=_parsed_tiers,
         qdii_premium_lag_days=int(qdii_prem_cfg.get('lag_days', 2)),
+        hongli_gear_enabled=bool(hl_gear_cfg.get('enabled', False)),
+        hongli_gear_levels=_parsed_levels,
+        hongli_gear_deadband=float(hl_gear_cfg.get('deadband', 0.11)),
+        hongli_gear_emergency_exit=float(hl_gear_cfg.get('emergency_exit', 0.05)),
+        hongli_gear_extra_fee=float(hl_gear_cfg.get('extra_fee', 0.0)),
         # v4.6: 定向 boost + PE 防御调制 (默认全关, 零扰动基线)
         directed_boost_enabled=directed_boost_cfg.get('enabled', False),
         directed_boost_threshold=directed_boost_cfg.get('threshold', 0.45),
@@ -582,6 +597,7 @@ def load_config(config_path: str | Path) -> StrategyConfig:
         pe_defense_pct_threshold=pe_defense.get('pct_threshold', 0.90),
         pe_defense_delta=pe_defense.get('delta', 0.10),
         nav_path=data_cfg.get('nav_path', ''),
+        daily_nav_path=data_cfg.get('daily_nav_path', None),
         pe_path=data_cfg.get('pe_path', ''),
         start_date=data_cfg.get('start_date'),
         end_date=data_cfg.get('end_date'),
@@ -792,6 +808,112 @@ def allocate(
         )
 
     return alloc
+
+
+def _select_hongli_gear(
+    raw_hl: float,
+    prev_gear: float | None,
+    config: StrategyConfig,
+) -> float:
+    """Select quantized Hongli/Div10 sleeve target gear with deadband and emergency exit."""
+    levels = tuple(sorted((float(x) for x in config.hongli_gear_levels), reverse=True))
+    g_hi, g_mid, g_lo = levels[0], levels[1], levels[2]
+    cur_g = g_hi if prev_gear is None else float(prev_gear)
+    if raw_hl <= float(config.hongli_gear_emergency_exit):
+        return g_lo
+    if abs(raw_hl - cur_g) >= float(config.hongli_gear_deadband):
+        if raw_hl < (g_lo + g_mid) / 2.0:
+            return g_lo
+        if raw_hl < (g_mid + g_hi) / 2.0:
+            return g_mid
+        return g_hi
+    return cur_g
+
+
+def apply_hongli_gear(
+    alloc: np.ndarray,
+    prev_gear: float | None,
+    hl_idx: int | None,
+    bond_idx: int | None,
+    cash_idx: int | None,
+    config: StrategyConfig,
+) -> tuple[np.ndarray, float | None]:
+    """Quantize Hongli/Div10 weight to 3-gear steps (e.g. 32%/16%/0%) within defense sleeve."""
+    if not getattr(config, 'hongli_gear_enabled', False) or hl_idx is None:
+        return alloc, prev_gear
+    alloc = alloc.copy()
+    raw_hl = float(alloc[hl_idx])
+    eff_g = _select_hongli_gear(raw_hl, prev_gear, config)
+    avail_cash = float(alloc[cash_idx]) if cash_idx is not None else 0.0
+    avail_bond = float(alloc[bond_idx]) if bond_idx is not None else 0.0
+    hl_use = min(eff_g, raw_hl + avail_cash + avail_bond)
+    diff = hl_use - raw_hl
+    if diff > 0.0:
+        if cash_idx is not None:
+            tc = min(float(alloc[cash_idx]), diff)
+            alloc[cash_idx] -= tc
+            diff -= tc
+        if bond_idx is not None and diff > 0.0:
+            tb = min(float(alloc[bond_idx]), diff)
+            alloc[bond_idx] -= tb
+            diff -= tb
+        alloc[hl_idx] = hl_use - diff
+    elif diff < 0.0:
+        alloc[hl_idx] = hl_use
+        freed = -diff
+        if cash_idx is not None and bond_idx is not None:
+            tot_bc = avail_cash + avail_bond
+            cr = (avail_cash / tot_bc) if tot_bc > 1e-12 else 0.0
+            alloc[cash_idx] += freed * cr
+            alloc[bond_idx] += freed * (1.0 - cr)
+        else:
+            sink_idx = bond_idx if bond_idx is not None else cash_idx
+            if sink_idx is not None:
+                alloc[sink_idx] += freed
+    return alloc, eff_g
+
+
+def apply_hongli_gear_dict(
+    alloc: dict[str, float],
+    prev_gear: float | None,
+    hl_col: str | None,
+    bond_col: str | None,
+    cash_col: str | None,
+    config: StrategyConfig,
+) -> tuple[dict[str, float], float | None]:
+    """Dict-keyed counterpart of apply_hongli_gear() for rebalance_live.py parity."""
+    if not getattr(config, 'hongli_gear_enabled', False) or not hl_col:
+        return alloc, prev_gear
+    out = dict(alloc)
+    raw_hl = float(out.get(hl_col, 0.0))
+    eff_g = _select_hongli_gear(raw_hl, prev_gear, config)
+    avail_cash = float(out.get(cash_col, 0.0)) if cash_col else 0.0
+    avail_bond = float(out.get(bond_col, 0.0)) if bond_col else 0.0
+    hl_use = min(eff_g, raw_hl + avail_cash + avail_bond)
+    diff = hl_use - raw_hl
+    if diff > 0.0:
+        if cash_col:
+            tc = min(float(out.get(cash_col, 0.0)), diff)
+            out[cash_col] = float(out.get(cash_col, 0.0)) - tc
+            diff -= tc
+        if bond_col and diff > 0.0:
+            tb = min(float(out.get(bond_col, 0.0)), diff)
+            out[bond_col] = float(out.get(bond_col, 0.0)) - tb
+            diff -= tb
+        out[hl_col] = hl_use - diff
+    elif diff < 0.0:
+        out[hl_col] = hl_use
+        freed = -diff
+        if cash_col and bond_col:
+            tot_bc = avail_cash + avail_bond
+            cr = (avail_cash / tot_bc) if tot_bc > 1e-12 else 0.0
+            out[cash_col] = float(out.get(cash_col, 0.0)) + freed * cr
+            out[bond_col] = float(out.get(bond_col, 0.0)) + freed * (1.0 - cr)
+        else:
+            sink_col = bond_col if bond_col else cash_col
+            if sink_col:
+                out[sink_col] = float(out.get(sink_col, 0.0)) + freed
+    return out, eff_g
 
 
 def check_rebalance(

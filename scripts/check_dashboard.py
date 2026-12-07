@@ -251,7 +251,7 @@ def main() -> int:
         failed += 1
 
     # ---------- 新增 15-16 项（策略持仓正确性） ----------
-    EXPECTED_ETFS = {'纳指ETF', '中证500ETF', '黄金ETF', '红利低波ETF', '国债ETF'}
+    EXPECTED_ETFS = {'纳指ETF', '中证500ETF', '黄金ETF', '红利低波ETF', '国债ETF', '货基ETF'}
 
     def _validate_holdings_block(name, holds, issues):
         """校验单周持仓：5 只齐全 / 权重合法 / 合计≈100% / 进攻+防御=合计。"""
@@ -317,7 +317,7 @@ def main() -> int:
             from src.strategy import load_config
             from src.backtest import run_backtest
             import gen_dashboard as gd
-            cfg = load_config(PROJ / "config" / "strategy_v4_7.yaml")
+            cfg = load_config(PROJ / "config" / "strategy_v4_8.yaml")
             latest = run_backtest(cfg).nav_series.iloc[-1]
             exp_this = {e: round(latest.get(f"weight_{e}", 0) * 100, 1) for e in gd.DISPLAY_ORDER}
             got_this = {h["name"]: h["weight"] for h in data_16.get("holdings", [])}
