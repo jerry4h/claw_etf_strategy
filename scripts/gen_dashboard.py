@@ -20,7 +20,7 @@ from src.data_loader import OFFENSIVE, DEFENSIVE, load_nav_data, resample_weekly
 
 # 看板显示顺序：纳指 → 中证500 → 黄金 → 红利低波 → 国债（进攻在前，防御在后）
 SHOW_NATIONAL_TEAM = False  # 国家队主力追踪板块暂时关闭显示
-DISPLAY_ORDER = ['纳指ETF', '中证500ETF', '黄金ETF', '红利低波ETF', '国债ETF']
+DISPLAY_ORDER = ['纳指ETF', '中证500ETF', '黄金ETF', '红利低波ETF', '国债ETF', '货基ETF']
 
 # 主力追踪优先标的（6 只）
 NT_PRIORITY_CODES = ['510300.SH', '510050.SH', '510500.SH', '512100.SH', '159915.SZ', '588000.SH']
@@ -302,13 +302,16 @@ def _build_next_holdings(cfg):
                 r = rl.compute(df, ri, prev_sel=_sel, prev_pending=_pend,
                                prev_pending_count=_pc, gap_history=gh)
                 _sel, _pend, _pc, gh = r.selected, r.pending, r.pending_count, r.gap_history
+            sl = rl.replay_stop_loss_state(df, idx)
+            _prev_g = sl.get('hl_gear')
             res = rl.compute(df, idx, prev_sel=_sel, prev_pending=_pend,
-                             prev_pending_count=_pc, gap_history=gh)
+                             prev_pending_count=_pc, gap_history=gh,
+                             prev_hl_gear=_prev_g)
             a = res.alloc
-            if rl.replay_stop_loss_state(df, idx)['should_stop']:
+            if sl['should_stop']:
                 a = rl.compute(df, idx, prev_sel=_sel, prev_pending=_pend,
                                prev_pending_count=_pc, gap_history=gh,
-                               force_def_floor=rl.MAX_DEF).alloc
+                               force_def_floor=rl.MAX_DEF, prev_hl_gear=_prev_g).alloc
             return a
 
         a_next = _calc(n)
@@ -832,6 +835,7 @@ const DATA = __DATA__;
     '中证500ETF':  { b: '#a78bfa', bg: 'rgba(167,139,250,0.68)' },
     '红利低波ETF': { b: '#34d399', bg: 'rgba(52,211,153,0.62)' },
     '国债ETF':     { b: '#94a3b8', bg: 'rgba(148,163,184,0.52)' },
+    '货基ETF':     { b: '#38bdf8', bg: 'rgba(56,189,248,0.48)' },
   };
   if (canChart && hh && hh.dates && hh.dates.length && hhEtfs.length) {
     const hDatasets = hhEtfs.map(e => ({
@@ -1115,9 +1119,9 @@ def main():
                         help="生成后启动本地 HTTP 服务器（http://localhost:8000）以便预览")
     args = parser.parse_args()
 
-    cfg = load_config(PROJ / "config" / "strategy_v4_7.yaml")
+    cfg = load_config(PROJ / "config" / "strategy_v4_8.yaml")
     data = _build_data(cfg)
-    data["meta"]["version_note"] = "生产版（Layer3.5 定向 boost 分级应用）"
+    data["meta"]["version_note"] = "v4.8 生产版（6-ETF 短融债压路由 + Div10 v2.1 三档阶梯 + 513100 T-2 溢价路由）"
 
     out_dir = PROJ / "dashboard"
     out_dir.mkdir(parents=True, exist_ok=True)

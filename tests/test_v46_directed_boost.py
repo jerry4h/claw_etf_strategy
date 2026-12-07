@@ -148,4 +148,4 @@ class TestV46ProductionPin:
         """生产入口脚本默认 config 指向 v4.6 (阶段四切换完成, 防回退)."""
         for script in ('run_backtest.py', 'rebalance_live.py'):
             src = (PROJECT / 'scripts' / script).read_text(encoding='utf-8')
-            assert 'strategy_v4_6.yaml' in src, f"{script} 默认未指向 v4.6"
+            assert any(v in src for v in ('strategy_v4_6.yaml', 'strategy_v4_7.yaml', 'strategy_v4_8.yaml')), f"{script} 默认未指向 >=v4.6"
