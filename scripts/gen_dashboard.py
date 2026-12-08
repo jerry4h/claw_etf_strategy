@@ -608,7 +608,8 @@ body {font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,'Noto Sans 
 .range-lbl {margin-left:auto;font-size:0.68rem;color:var(--muted);white-space:nowrap;}
 .grid-2 {display:grid;grid-template-columns:repeat(auto-fit,minmax(280px,1fr));gap:16px;margin-bottom:16px;}
 .grid-2-1 {display:grid;grid-template-columns:repeat(auto-fit,minmax(280px,1fr));gap:16px;margin-bottom:16px;}
-@media(max-width:600px){body{padding:14px;}.rc{grid-template-columns:1fr;}.panel{padding:12px;overflow-x:auto;}.range-lbl{margin-left:0;flex-basis:100%;}}
+@media(max-width:600px){body{padding:14px;}.rc{grid-template-columns:1fr;}.panel{padding:12px;}.range-lbl{margin-left:0;flex-basis:100%;}.ht th,.ht td{padding:6px 5px;font-size:0.78rem;}}
+@media(max-width:480px){.ht .col-bar{display:none;}}
 .table-wrap {width:100%;overflow-x:auto;-webkit-overflow-scrolling:touch;}
 .ht {width:100%;border-collapse:collapse;font-size:0.82rem;}
 .ht th {text-align:left;color:var(--muted);padding:6px 8px;font-weight:500;border-bottom:1px solid var(--border);white-space:nowrap;}
@@ -657,46 +658,45 @@ body {font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,'Noto Sans 
 
 <div class="cards" id="metric-cards"></div>
 
-<div class="grid-2-1">
-  <div class="panel">
-    <h2>📈 净值 · 回撤 · 防御 <button class="tgl" id="scale-toggle" type="button">对数坐标</button></h2>
-    <div class="chart-range" id="range-selector">
-      <button class="range-btn" data-period="3m" type="button">近3月</button>
-      <button class="range-btn" data-period="1y" type="button">近1年</button>
-      <button class="range-btn" data-period="3y" type="button">近3年</button>
-      <button class="range-btn" data-period="all" type="button">全部</button>
-      <span class="range-lbl" id="range-lbl"></span>
+<div class="panel" style="margin-bottom:16px;">
+  <h2>📈 净值 · 回撤 · 防御 <button class="tgl" id="scale-toggle" type="button">对数坐标</button></h2>
+  <div class="chart-range" id="range-selector">
+    <button class="range-btn" data-period="3m" type="button">近3月</button>
+    <button class="range-btn" data-period="1y" type="button">近1年</button>
+    <button class="range-btn" data-period="3y" type="button">近3年</button>
+    <button class="range-btn" data-period="all" type="button">全部</button>
+    <span class="range-lbl" id="range-lbl"></span>
+  </div>
+  <div class="chart-stack">
+    <div class="chart-wrap"><canvas id="navChart"></canvas></div>
+    <div class="chart-wrap"><canvas id="ddChart"></canvas></div>
+    <div class="chart-wrap"><canvas id="defChart"></canvas></div>
+    <div class="chart-wrap" style="height:220px"><canvas id="holdingsChart"></canvas></div>
+  </div>
+</div>
+
+<div class="panel" style="margin-bottom:16px;">
+  <h2 style="display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:8px;">
+    <span>🎯 策略持仓</span>
+    <span style="display:inline-flex;align-items:center;gap:6px;text-transform:none;letter-spacing:0;font-size:0.76rem;color:var(--text);">
+      总资金(万元):
+      <input id="hold-cap-input" type="number" min="1" max="50000" step="10" value="100"
+             style="width:74px;background:rgba(11,17,33,0.9);color:var(--accent);border:1px solid var(--border);border-radius:6px;padding:3px 8px;font-weight:700;font-size:0.8rem;">
+    </span>
+  </h2>
+  <div id="holdings-grid" style="display:grid;grid-template-columns:repeat(auto-fit,minmax(280px,1fr));gap:24px;">
+    <div>
+      <div id="hold-this-hd" style="font-size:0.9rem;font-weight:600;margin-bottom:8px;"></div>
+      <div class="table-wrap" id="holdings-this"></div>
+      <div id="offdef-this" style="margin-top:10px;font-size:0.85rem;display:flex;flex-wrap:wrap;gap:8px 16px;"></div>
     </div>
-    <div class="chart-stack">
-      <div class="chart-wrap"><canvas id="navChart"></canvas></div>
-      <div class="chart-wrap"><canvas id="ddChart"></canvas></div>
-      <div class="chart-wrap"><canvas id="defChart"></canvas></div>
-      <div class="chart-wrap" style="height:220px"><canvas id="holdingsChart"></canvas></div>
+    <div>
+      <div id="hold-next-hd" style="font-size:0.9rem;font-weight:600;margin-bottom:8px;"></div>
+      <div class="table-wrap" id="holdings-next"></div>
+      <div id="offdef-next" style="margin-top:10px;font-size:0.85rem;display:flex;flex-wrap:wrap;gap:8px 16px;"></div>
     </div>
   </div>
-  <div class="panel">
-    <h2 style="display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:8px;">
-      <span>🎯 策略持仓</span>
-      <span style="display:inline-flex;align-items:center;gap:6px;text-transform:none;letter-spacing:0;font-size:0.76rem;color:var(--text);">
-        总资金(万元):
-        <input id="hold-cap-input" type="number" min="1" max="50000" step="10" value="100"
-               style="width:74px;background:rgba(11,17,33,0.9);color:var(--accent);border:1px solid var(--border);border-radius:6px;padding:3px 8px;font-weight:700;font-size:0.8rem;">
-      </span>
-    </h2>
-    <div id="holdings-grid" style="display:grid;grid-template-columns:repeat(auto-fit,minmax(280px,1fr));gap:18px;">
-      <div>
-        <div id="hold-this-hd" style="font-size:0.9rem;font-weight:600;margin-bottom:8px;"></div>
-        <div class="table-wrap" id="holdings-this"></div>
-        <div id="offdef-this" style="margin-top:10px;font-size:0.85rem;display:flex;flex-wrap:wrap;gap:8px 16px;"></div>
-      </div>
-      <div>
-        <div id="hold-next-hd" style="font-size:0.9rem;font-weight:600;margin-bottom:8px;"></div>
-        <div class="table-wrap" id="holdings-next"></div>
-        <div id="offdef-next" style="margin-top:10px;font-size:0.85rem;display:flex;flex-wrap:wrap;gap:8px 16px;"></div>
-      </div>
-    </div>
-    <div id="hold-note" style="margin-top:12px;font-size:0.76rem;color:var(--muted);line-height:1.6;"></div>
-  </div>
+  <div id="hold-note" style="margin-top:12px;font-size:0.76rem;color:var(--muted);line-height:1.6;"></div>
 </div>
 
 <div class="panel" id="div10-panel" style="margin-bottom:16px;">
@@ -1002,7 +1002,7 @@ const DATA = __DATA__;
       }
       if (adjIdx >= 0 && amts[adjIdx] + diff >= 0) amts[adjIdx] += diff;
     }
-    let htm = '<table class="ht"><thead><tr><th>ETF</th><th style="text-align:right">仓位</th><th style="text-align:right">目标金额</th><th></th></tr></thead><tbody>';
+    let htm = '<table class="ht"><thead><tr><th>ETF</th><th style="text-align:right">仓位</th><th style="text-align:right">目标金额</th><th class="col-bar" style="width:28%"></th></tr></thead><tbody>';
     let offAmt = 0, defAmt = 0;
     for (let i = 0; i < valid.length; i++) {
       const h = valid[i];
@@ -1016,7 +1016,7 @@ const DATA = __DATA__;
         + `<td style="white-space:nowrap"><span style="color:${zero?'var(--muted)':clr}">${h.category==='进攻'?'⚔️':'🛡️'}</span> ${h.name}${d10Tag}</td>`
         + `<td style="font-weight:600;text-align:right;white-space:nowrap;font-variant-numeric:tabular-nums">${h.weight.toFixed(1)}%</td>`
         + `<td style="font-weight:${zero?'400':'600'};color:${zero?'var(--muted)':'var(--text)'};text-align:right;white-space:nowrap;font-variant-numeric:tabular-nums">¥${amt.toLocaleString()}</td>`
-        + `<td><div class="hbar">${zero?'':`<div class="hfill" style="width:${h.weight>5?h.weight:5}%;background:${clr}"></div>`}</div></td>`
+        + `<td class="col-bar"><div class="hbar">${zero?'':`<div class="hfill" style="width:${h.weight>5?h.weight:5}%;background:${clr}"></div>`}</div></td>`
         + `</tr>`;
     }
     const sumAmt = amts.reduce((s, a) => s + a, 0);
@@ -1024,7 +1024,7 @@ const DATA = __DATA__;
       + `<td>合计</td>`
       + `<td style="text-align:right;white-space:nowrap;font-variant-numeric:tabular-nums">100.0%</td>`
       + `<td style="text-align:right;white-space:nowrap;font-variant-numeric:tabular-nums">¥${sumAmt.toLocaleString()}</td>`
-      + `<td></td></tr>`;
+      + `<td class="col-bar"></td></tr>`;
     htm += '</tbody></table>';
     document.getElementById(tblId).innerHTML = htm;
     const off = valid.filter(h=>h.category==='进攻').reduce((s,h)=>s+h.weight,0);
