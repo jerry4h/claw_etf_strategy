@@ -373,29 +373,35 @@ def step2c_update_513100_premium():
     return added, f"513100 溢价追加 {added} 天 → {comb['date'].iloc[-1]} (最新溢价 {comb['premium'].iloc[-1]*100:+.2f}%)"
 
 
-def _fetch_div10_basket_incremental(pro, live_info: dict, last_dt: pd.Timestamp, target_dates: pd.DatetimeIndex) -> pd.Series:
-    """通过 Tushare daily + adj_factor 增量计算当前实盘持仓 Div10 v2.2 篮子日收益率。
-    严格拒绝静默 ffill：若存在实盘持股但拉取失败或缺失新交易日行情，直接抛出 StepError(EXIT_DATA)。"""
+def _fetch_div10_basket_incremental(
+    pro, live_info: dict, last_dt: pd.Timestamp, target_dates: pd.DatetimeIndex
+) -> tuple[pd.Series, dict[str, float]]:
+    """通过 Tushare daily + adj_factor 增量计算当前实盘持仓 Div10 v2.2 篮子日收益率（买持漂移权重）。
+    P0-2 严格防线：
+      1. 在完整回看窗口先 ffill 再切片 [>=last_dt]，彻底消除个股在 last_dt 当天停牌引发的 NaN 崩溃；
+      2. 强制校检至少 80% 活跃持仓在 new_dates.max() 拥有最新 Tushare 行情，杜绝 Tushare 延迟时静默 ffill 0%；
+      3. 直接返回最新收盘价供 live JSON 同步，消除二次重复拉取与静默异常吞没。"""
     new_dates = target_dates[target_dates > last_dt]
     if len(new_dates) == 0:
-        return pd.Series(dtype=float)
+        return pd.Series(dtype=float), {}
     cash_daily = (1.0 + 0.022) ** (1.0 / 252.0) - 1.0
     picks = live_info.get('picks') or []
     cash_park_frac = float(live_info.get('cash_park_pct', 0.0)) / 100.0
     if not picks:
-        # 宁缺毋滥空仓期：100% 停泊短融/货基 2.2%/年
-        return pd.Series(cash_daily, index=new_dates, dtype=float)
-    start_str = (last_dt - timedelta(days=15)).strftime('%Y%m%d')
+        return pd.Series(cash_daily, index=new_dates, dtype=float), {}
+
+    start_str = (last_dt - timedelta(days=35)).strftime('%Y%m%d')
     end_str = new_dates.max().strftime('%Y%m%d')
-    w_map = {}
+    w_init = {}
     eq_frac = max(0.0, 1.0 - cash_park_frac)
     for pk in picks:
         tw = pk.get('target_weight_pct')
-        w_map[pk['ts_code']] = (float(tw) / 100.0) if tw is not None else (eq_frac / len(picks))
-    w_sum = sum(w_map.values())
-    cash_w = max(0.0, 1.0 - w_sum)
+        w_init[pk['ts_code']] = (float(tw) / 100.0) if tw is not None else (eq_frac / len(picks))
+
     stock_rets = {}
-    for code in w_map:
+    latest_closes = {}
+    fresh_hits = 0
+    for code in w_init:
         last_err = None
         fd = fa = None
         for attempt in (1, 2):
@@ -413,24 +419,63 @@ def _fetch_div10_basket_incremental(pro, live_info: dict, last_dt: pd.Timestamp,
         m = pd.merge(fd, fa, on='trade_date', how='left').sort_values('trade_date')
         m['adj_factor'] = m['adj_factor'].ffill().bfill()
         m['dt'] = pd.to_datetime(m['trade_date'], format='%Y%m%d')
+        if m['dt'].max() >= new_dates.max():
+            fresh_hits += 1
+        latest_closes[code] = round(float(m.iloc[-1]['close']), 2)
         adj_px = (m.set_index('dt')['close'].astype(float) * m.set_index('dt')['adj_factor'].astype(float)).sort_index()
-        aligned = adj_px.reindex(target_dates[target_dates >= last_dt]).ffill()
+        # 先在完整并集索引上 ffill（覆盖 last_dt 停牌场景），再截取 >= last_dt
+        full_idx = adj_px.index.union(target_dates[target_dates >= last_dt]).sort_values()
+        aligned = adj_px.reindex(full_idx).ffill().reindex(target_dates[target_dates >= last_dt])
         if aligned.isna().any():
-            raise StepError(EXIT_DATA, f'Div10 实盘篮子 {code} 在 {last_dt:%Y-%m-%d} 起存在缺失收盘价')
+            raise StepError(EXIT_DATA, f'Div10 实盘篮子 {code} 在 {last_dt:%Y-%m-%d} 起无历史可衔接价格')
         stock_rets[code] = aligned.pct_change().reindex(new_dates).fillna(0.0)
-    # 同步刷新 div10_v22_live.json 中各股最新收盘价（不改动半年度选股名单）
-    port_ret = pd.Series(cash_w * cash_daily, index=new_dates, dtype=float)
-    for code, w in w_map.items():
-        port_ret = port_ret + w * stock_rets[code]
-    return port_ret
+
+    min_fresh = max(1, int(len(w_init) * 0.8))
+    if fresh_hits < min_fresh:
+        raise StepError(
+            EXIT_DATA,
+            f'Div10 实盘行情滞后：仅 {fresh_hits}/{len(w_init)} 只持仓更新至 {new_dates.max():%Y-%m-%d}，拒绝静默 ffill！'
+        )
+
+    # 买持漂移权重逐日计算组合收益率（与 build_v22_strict.py 同口径）
+    cur_w = dict(w_init)
+    cur_cash = max(0.0, 1.0 - sum(cur_w.values()))
+    port_rets = []
+    for dt_i in new_dates:
+        r_day = cur_cash * cash_daily
+        new_w = {}
+        for code, w in cur_w.items():
+            rv = float(stock_rets[code].loc[dt_i])
+            r_day += w * rv
+            new_w[code] = w * (1.0 + rv)
+        new_cash = cur_cash * (1.0 + cash_daily)
+        denom = 1.0 + r_day
+        if denom > 0:
+            cur_w = {c: v / denom for c, v in new_w.items()}
+            cur_cash = new_cash / denom
+        port_rets.append(r_day)
+    return pd.Series(port_rets, index=new_dates, dtype=float), latest_closes
+
+
+def _is_semiannual_rebal_due(latest_dt: pd.Timestamp, live_as_of: str) -> bool:
+    """判断是否进入 4 月底 / 10 月底半年度换股窗口且本期尚未换股。"""
+    if latest_dt.month not in (4, 10):
+        return False
+    # 月末最后 7 个自然日（即 4/24~4/30 或 10/25~10/31 收盘周）
+    next_day = latest_dt + timedelta(days=3)
+    if next_day.month == latest_dt.month:
+        return False
+    cur_half_tag = f'{latest_dt.year}{latest_dt.month:02d}'
+    return not (live_as_of and live_as_of.startswith(cur_half_tag))
 
 
 def step2d_sync_hybrid_div10():
     """同步 v4.8 混合净值文件 (hybrid_weekly_div10v22.csv & hybrid_daily_div10v22.csv)。
-    P0-1 防断更保障：
-      - 当周/日频 ETF 有新增交易日时，通过 Tushare 实时拉取 div10_v22_live.json 中活跃持仓股
-        的前复权日收益率（含空位短融 2.2% 计息），续链更新红利低波列，彻底杜绝静默 ffill 平线；
-      - 仅在显式开启 CLAW_REFRESH_DIV10_REBAL=1 或 4月/10月最后交易周执行半年换股，平时锁定持仓名单。"""
+    P0-1 / P0-2 防线：
+      1. 先用旧持仓篮子通过 Tushare 实时前复权收益完成过去一周日/周净值续链（零前视、拒静默 ffill）；
+      2. 周频续链前强制校验日频末行已覆盖周频新日期；
+      3. 仅在完成本周净值计算后，若显式开启 CLAW_REFRESH_DIV10_REBAL=1 或命中 4/10 月末换股窗口，
+         校验 raw parquet 新鲜度（≤10天）并传入当前 --holdings 保留 Top-20 缓冲后执行半年换股。"""
     import json as _json
     if not HYBRID_WEEKLY_FILE.exists() or not HYBRID_DAILY_FILE.exists() or not NAV_FILE.exists() or not DAILY_NAV_FILE.exists():
         raise StepError(EXIT_DATA, 'v4.8 混合净值或基础 NAV 文件缺失，中止同步')
@@ -450,68 +495,85 @@ def step2d_sync_hybrid_div10():
     need_daily_inc = raw_d.index.max() > last_hd
     need_weekly_inc = raw_w.index.max() > last_hw
 
-    # 可选：半年度换股日（仅显式 CLAW_REFRESH_DIV10_REBAL=1 时运行）
-    if os.environ.get('CLAW_REFRESH_DIV10_REBAL') == '1':
-        _div10_cli = Path('/home/ubuntu/personal_div10/run_div10_etf.py')
-        _div10_py = Path('/home/ubuntu/ashare_qdlv20/.venv/bin/python')
-        if not (_div10_cli.exists() and _div10_py.exists()):
-            raise StepError(EXIT_DATA, 'Div10 v2.2 换股脚本不存在')
-        cp = run_cmd([str(_div10_py), str(_div10_cli), '--capital', '320000', '--export-json', str(DIV10_LIVE_JSON)], timeout=180)
-        if cp.returncode != 0:
-            raise StepError(EXIT_DATA, f'Div10 v2.2 换股脚本失败 (exit={cp.returncode})')
-
-    if not need_daily_inc and not need_weekly_inc:
-        return 0, f'v4.8 混合净值已最新（周={last_hw:%Y-%m-%d}, 日={last_hd:%Y-%m-%d}），跳过'
-
     if not DIV10_LIVE_JSON.exists():
         raise StepError(EXIT_DATA, f'缺少实盘持仓清单 {DIV10_LIVE_JSON}，无法增量计算 Div10 篮子净值')
     live_info = _json.loads(DIV10_LIVE_JSON.read_text(encoding='utf-8'))
 
-    # 增量拼接日频 Div10 篮子净值（用 Tushare 真实个股前复权收益续链，绝不静默 ffill！）
-    d_hyb = raw_d.copy()
-    common_d = old_hd.index.intersection(d_hyb.index)
-    d_hyb.loc[common_d, '红利低波ETF'] = old_hd.loc[common_d, '红利低波ETF']
-    if need_daily_inc:
-        pro = init_tushare()
-        inc_rets = _fetch_div10_basket_incremental(pro, live_info, last_hd, d_hyb.index)
-        cur_val = float(old_hd.loc[last_hd, '红利低波ETF'])
-        for dt_i, r_i in inc_rets.items():
-            cur_val *= (1.0 + float(r_i))
-            d_hyb.loc[dt_i, '红利低波ETF'] = cur_val
-        # 同步更新 live JSON 的基准日与各股最新收盘价
-        latest_end = d_hyb.index.max().strftime('%Y%m%d')
-        if live_info.get('picks'):
-            for pk in live_info['picks']:
-                try:
-                    fd_last = pro.daily(ts_code=pk['ts_code'], start_date=(d_hyb.index.max() - timedelta(days=10)).strftime('%Y%m%d'), end_date=latest_end, fields='trade_date,close')
-                    time.sleep(0.2)
-                    if fd_last is not None and not fd_last.empty:
-                        pk['close'] = round(float(fd_last.sort_values('trade_date').iloc[-1]['close']), 2)
-                except Exception:
-                    pass
-        live_info['as_of'] = latest_end
-        DIV10_LIVE_JSON.write_text(_json.dumps(live_info, ensure_ascii=False, indent=2), encoding='utf-8')
+    added_w = 0
+    if need_daily_inc or need_weekly_inc:
+        d_hyb = raw_d.copy()
+        common_d = old_hd.index.intersection(d_hyb.index)
+        d_hyb.loc[common_d, '红利低波ETF'] = old_hd.loc[common_d, '红利低波ETF']
+        if need_daily_inc:
+            pro = init_tushare()
+            inc_rets, latest_closes = _fetch_div10_basket_incremental(pro, live_info, last_hd, d_hyb.index)
+            cur_val = float(old_hd.loc[last_hd, '红利低波ETF'])
+            for dt_i, r_i in inc_rets.items():
+                cur_val *= (1.0 + float(r_i))
+                d_hyb.loc[dt_i, '红利低波ETF'] = cur_val
+            for pk in (live_info.get('picks') or []):
+                if pk['ts_code'] in latest_closes:
+                    pk['close'] = latest_closes[pk['ts_code']]
+            live_info['as_of'] = d_hyb.index.max().strftime('%Y%m%d')
+            DIV10_LIVE_JSON.write_text(_json.dumps(live_info, ensure_ascii=False, indent=2), encoding='utf-8')
 
-    dt_days = (d_hyb.index - d_hyb.index[0]).days.to_numpy(dtype=float)
-    d_hyb['货基ETF'] = (1.0 + 0.022) ** (dt_days / 365.25)
-    d_hyb.index.name = hd_col
-    d_hyb.reset_index().to_csv(HYBRID_DAILY_FILE, index=False)
+        dt_days = (d_hyb.index - d_hyb.index[0]).days.to_numpy(dtype=float)
+        d_hyb['货基ETF'] = (1.0 + 0.022) ** (dt_days / 365.25)
+        d_hyb.index.name = hd_col
+        d_hyb.reset_index().to_csv(HYBRID_DAILY_FILE, index=False)
 
-    # 同步更新周频混合净值（用更新后的日频红利低波列按精确日期续链，非新行保持历史不变）
-    w_hyb = raw_w.copy()
-    common_w = old_hw.index.intersection(w_hyb.index)
-    w_hyb.loc[common_w, '红利低波ETF'] = old_hw.loc[common_w, '红利低波ETF']
-    new_w_idx = w_hyb.index[w_hyb.index > last_hw]
-    if len(new_w_idx) > 0:
-        anchor_d = float(d_hyb['红利低波ETF'].reindex([last_hw], method='ffill').iloc[0])
-        anchor_w = float(old_hw.loc[last_hw, '红利低波ETF'])
-        ratio = anchor_w / anchor_d
-        for dt_w in new_w_idx:
-            val_d = float(d_hyb['红利低波ETF'].reindex([dt_w], method='ffill').iloc[0])
-            w_hyb.loc[dt_w, '红利低波ETF'] = val_d * ratio
-    added_w = len(new_w_idx)
-    w_hyb.reset_index().to_csv(HYBRID_WEEKLY_FILE, index=False)
-    return added_w, f'v4.8 混合净值实时续链至 {w_hyb.index.max():%Y-%m-%d} (新增 {added_w} 周, 日频至 {d_hyb.index.max():%Y-%m-%d})'
+        w_hyb = raw_w.copy()
+        common_w = old_hw.index.intersection(w_hyb.index)
+        w_hyb.loc[common_w, '红利低波ETF'] = old_hw.loc[common_w, '红利低波ETF']
+        new_w_idx = w_hyb.index[w_hyb.index > last_hw]
+        if len(new_w_idx) > 0:
+            if d_hyb.index.max() < new_w_idx.max():
+                raise StepError(
+                    EXIT_DATA,
+                    f'v4.8 日频混合净值({d_hyb.index.max():%Y-%m-%d}) 落后于周频新日期({new_w_idx.max():%Y-%m-%d})，拒绝静默 ffill！'
+                )
+            anchor_d = float(d_hyb['红利低波ETF'].reindex([last_hw], method='ffill').iloc[0])
+            anchor_w = float(old_hw.loc[last_hw, '红利低波ETF'])
+            ratio = anchor_w / anchor_d
+            for dt_w in new_w_idx:
+                val_d = float(d_hyb['红利低波ETF'].reindex([dt_w], method='ffill').iloc[0])
+                w_hyb.loc[dt_w, '红利低波ETF'] = val_d * ratio
+        added_w = len(new_w_idx)
+        w_hyb.reset_index().to_csv(HYBRID_WEEKLY_FILE, index=False)
+
+    # 半年度换股（严格安排在本周旧篮子净值结算之后，杜绝前视！且强制保留当前持仓 --holdings）
+    want_rebal = (
+        os.environ.get('CLAW_REFRESH_DIV10_REBAL') == '1'
+        or _is_semiannual_rebal_due(raw_d.index.max(), str(live_info.get('as_of', '')))
+    )
+    rebal_note = ''
+    if want_rebal:
+        _div10_cli = ROOT / 'scripts' / 'run_div10_etf.py'
+        _div10_py = Path('/home/ubuntu/ashare_qdlv20/.venv/bin/python')
+        _raw_daily_pq = Path('/home/ubuntu/ashare_qdlv20/data/raw/daily.parquet')
+        if not (_div10_cli.exists() and _div10_py.exists() and _raw_daily_pq.exists()):
+            raise StepError(EXIT_DATA, 'Div10 v2.2 半年换股依赖脚本或原始 parquet 缺失')
+        # 校验原始 PIT parquet 新鲜度（若落后 >10 天，拒绝拿陈旧数据换股！）
+        _chk = run_cmd([
+            str(_div10_py), '-c',
+            'import pyarrow.parquet as pq; print(str(pq.read_table("/home/ubuntu/ashare_qdlv20/data/raw/daily.parquet", columns=["trade_date"]).to_pandas()["trade_date"].astype(str).max()))'
+        ], echo=False, timeout=60)
+        pq_max = (_chk.stdout or '').strip().splitlines()[-1] if _chk.returncode == 0 and _chk.stdout else ''
+        if len(pq_max) != 8 or (raw_d.index.max() - pd.to_datetime(pq_max, format='%Y%m%d')).days > 10:
+            raise StepError(
+                EXIT_DATA,
+                f'Div10 半年换股拦截：ashare_qdlv20/data/raw/daily.parquet 仅更新至 {pq_max}，落后于 {raw_d.index.max():%Y-%m-%d} > 10 天！请先运行 ashare_qdlv20/scripts/download_pit_data.py 更新全市场 PIT 库。'
+            )
+        cur_codes = ','.join(pk['ts_code'] for pk in (live_info.get('picks') or []))
+        cmd = [str(_div10_py), str(_div10_cli), '--capital', '320000', '--holdings', cur_codes, '--export-json', str(DIV10_LIVE_JSON)]
+        cp = run_cmd(cmd, timeout=180)
+        if cp.returncode != 0:
+            raise StepError(EXIT_DATA, f'Div10 v2.2 半年换股脚本失败 (exit={cp.returncode})')
+        rebal_note = ' + 已完成半年度换股(保留Top-20缓冲)'
+
+    if not need_daily_inc and not need_weekly_inc and not want_rebal:
+        return 0, f'v4.8 混合净值已最新（周={last_hw:%Y-%m-%d}, 日={last_hd:%Y-%m-%d}），跳过'
+    return added_w, f'v4.8 混合净值实时续链至 {raw_w.index.max():%Y-%m-%d} (新增 {added_w} 周, 日频至 {raw_d.index.max():%Y-%m-%d}){rebal_note}'
 
 
 def _step2_5_national_team_share() -> str:
@@ -605,8 +667,11 @@ def step3_validate(prev_nav_last: pd.Timestamp, cache_added: dict):
                     picked_cnt = int(_json.loads(DIV10_LIVE_JSON.read_text(encoding='utf-8')).get('picked_count', 1))
                 except Exception:
                     picked_cnt = 1
-            if picked_cnt > 0 and hnav['红利低波ETF'].tail(5).pct_change().dropna().abs().max() < 1e-8:
-                problems.append('HYBRID_WEEKLY: 红利低波ETF 连续 4 周零波动（疑似 Div10 行情断更静默 ffill！）')
+            recent_2w = hnav['红利低波ETF'].tail(3).pct_change().dropna().abs()
+            if picked_cnt > 0 and len(recent_2w) >= 2 and recent_2w.max() < 1e-8:
+                problems.append('HYBRID_WEEKLY: 红利低波ETF 连续 2 周零波动（疑似 Div10 行情断更静默 ffill！）')
+            if picked_cnt > 0 and n_new > 0 and abs(float(hnav['红利低波ETF'].iloc[-1] / hnav['红利低波ETF'].iloc[-2] - 1.0)) < 1e-8:
+                problems.append('HYBRID_WEEKLY: 新增周 红利低波ETF 收益严格为 0.00%（疑似静默 ffill！）')
 
     if problems:
         for p in problems:

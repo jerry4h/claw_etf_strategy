@@ -287,8 +287,8 @@ def compute(nav, i, prev_sel=None, prev_pending=None, prev_pending_count=0, gap_
                 if len(_off_sc) > TOP_N:
                     _gap = _off_sc[TOP_N - 1] - _off_sc[TOP_N]
             else:
-                _mom_vals = [(m4[e].iloc[i], e) for e in ETFS
-                             if not pd.isna(m4[e].iloc[i])]
+                _mom_vals = [(m4[e].iloc[i], e) for e in nav.columns
+                             if e in m4.columns and not pd.isna(m4[e].iloc[i])]
                 if len(_mom_vals) >= 2:
                     _mom_vals.sort(key=lambda x: x[0], reverse=True)
                     _gap = _mom_vals[0][0] - _mom_vals[1][0]
@@ -505,7 +505,12 @@ def replay_stop_loss_state(df, upto_idx):
         nxt, cur = df.iloc[i + 1], df.iloc[i]
         wr = sum(al.get(e, 0) * (nxt[e] / cur[e] - 1)
                  for e in al if e in df.columns and pd.notna(cur[e]) and cur[e] > 0)
-        nav *= (1 + wr)
+        turnover = sum(abs(al.get(e, 0) - prev_al.get(e, 0)) for e in set(al) | set(prev_al))
+        fee_cost = turnover * FEE
+        _hl_ef = float(getattr(cfg, 'hongli_gear_extra_fee', 0.0))
+        if i > start and getattr(cfg, 'hongli_gear_enabled', False) and _hl_ef > 0.0:
+            fee_cost += abs(al.get('红利低波ETF', 0.0) - prev_al.get('红利低波ETF', 0.0)) * _hl_ef
+        nav *= (1 + wr - fee_cost)
         peak = max(peak, nav)
         prev_al = al
         prev_sel = result.selected
@@ -515,8 +520,13 @@ def replay_stop_loss_state(df, upto_idx):
     dd = (peak - nav) / peak if peak > 0 else 0.0
     # upto_idx 周(下周一持仓)的判定：仍在止损期 或 当前回撤触发阈值
     should_stop = bool(in_sl or check_stop_loss(nav, peak, cfg.stop_loss))
-    return {'should_stop': should_stop, 'in_recovery': in_sl, 'nav': nav,
-            'peak': peak, 'drawdown': dd, 'triggers': triggers, 'hl_gear': prev_hl_gear}
+    return {
+        'should_stop': should_stop, 'in_recovery': in_sl, 'nav': nav,
+        'peak': peak, 'drawdown': dd, 'triggers': triggers,
+        'hl_gear': prev_hl_gear, 'prev_al': prev_al, 'prev_sel': prev_sel,
+        'prev_pending': prev_pending, 'prev_pending_count': prev_pending_count,
+        'gap_history': gap_hist,
+    }
 
 def fmt_alloc(alloc, amount=1000000):
     lines = []
@@ -656,38 +666,14 @@ def main():
         print(f"[ERROR] 数据不足. 最早: {df.index[_START_IDX].date()}")
         return
 
-    # 计算上次选中的进攻ETF（用于score_margin + trend confirmation）
-    prev_sel = None
-    prev_gap_hist = []
-    prev_pending = None
-    prev_pending_count = 0
-    if idx > _START_IDX:
-        # Build pending state by replaying recent weeks
-        lookback = max(TREND_CONFIRM + 2, 3)
-        start_replay = _START_IDX   # P0-2: taper-aware 预热起点
-        replay_from = max(start_replay, idx - lookback)
-        _prev_sel = None
-        _prev_pending = None
-        _prev_pending_count = 0
-        gap_hist_replay = []
-        for _ri in range(replay_from, idx):
-            _result = compute(
-                df, _ri, prev_sel=_prev_sel, prev_pending=_prev_pending, prev_pending_count=_prev_pending_count, gap_history=gap_hist_replay
-            )
-            _sel = _result.selected
-            _prev_pending = _result.pending
-            _prev_pending_count = _result.pending_count
-            gap_hist_replay = _result.gap_history
-            _prev_sel = _sel
-        prev_sel = _sel
-        prev_pending = _prev_pending
-        prev_pending_count = _prev_pending_count
-        prev_gap_hist = gap_hist_replay
-
-    # --- 单层止损 + v4.8 三档阶梯状态全历史回放（与回测引擎 100% 同口径）---
+    # --- 全历史状态回放（单层止损 + score_margin/gap_history + v4.8 三档阶梯，与回测引擎 100% 同口径）---
     sl_state = replay_stop_loss_state(df, idx)
     stop_loss_active = sl_state['should_stop']
     prev_hl_gear = sl_state.get('hl_gear')
+    prev_sel = sl_state.get('prev_sel')
+    prev_pending = sl_state.get('prev_pending')
+    prev_pending_count = sl_state.get('prev_pending_count', 0)
+    prev_gap_hist = list(sl_state.get('gap_history') or [])
 
     _main_result = compute(
         df, idx, prev_sel=prev_sel, prev_pending=prev_pending, prev_pending_count=prev_pending_count,
@@ -725,9 +711,8 @@ def main():
     if last_state is not None:
         prev_al = last_state
         ref_label = "上次实仓"
-    elif idx > _START_IDX:
-        _prev_result = compute(df, idx - 1, prev_sel=prev_sel, prev_pending=prev_pending, prev_pending_count=max(0, prev_pending_count - 1))
-        prev_al = _prev_result.alloc
+    elif idx > _START_IDX and sl_state.get('prev_al'):
+        prev_al = sl_state['prev_al']
         ref_label = "上周理论"
     else:
         prev_al = {}
@@ -735,7 +720,7 @@ def main():
 
     if prev_al:
         do_reb, max_chg = should_rebalance(alloc, prev_al)
-        print(f"\n调仓阈值 {REBAL_THRESH*100:.0f}%: 参考{ref_label} 最大变化 {max_chg*100:.1f}% "
+        print(f"\n调仓阈值 {REBAL_THRESH*100:.1f}%: 参考{ref_label} 最大变化 {max_chg*100:.1f}% "
               f"→ {'调仓!' if do_reb else '不调仓'}")
     else:
         do_reb = True
@@ -788,7 +773,7 @@ def main():
         print(f"\n  [v4.8 Div10 三档阶梯] 档位={_lvls} (死区±{cfg.hongli_gear_deadband*100:.0f}%, 紧急清仓<={cfg.hongli_gear_emergency_exit*100:.0f}%)")
         if _hl_amt >= 1000:
             print(f"  → 本周目标档位: {_hl_w*100:.0f}% (~¥{_hl_amt:,.0f}) | 如需生成/核对 Div10 v2.2 排雷个股手数:")
-            print(f"    /home/ubuntu/ashare_qdlv20/.venv/bin/python /home/ubuntu/personal_div10/run_div10_etf.py --capital {int(round(_hl_amt))}")
+            print(f"    /home/ubuntu/ashare_qdlv20/.venv/bin/python /home/ubuntu/claw_etf_strategy/scripts/run_div10_etf.py --capital {int(round(_hl_amt))}")
         else:
             print(f"  → 本周目标档位: 0% (空仓避险) | 无需买入个股，红利低波腿资金全部停泊短融/货基 ETF")
 
@@ -818,12 +803,19 @@ def main():
         except Exception as _e:
             print(f"\n  ⚠️ 溢价哨兵降级: 获取/判定失败({str(_e)[:80]}), 不影响以上调仓建议")
 
+    _saved_now = False
     if a.save_state:
-        save_state(alloc)
+        if do_reb or last_state is None:
+            save_state(alloc)
+            _saved_now = True
+        else:
+            print(f"  未达调仓阈值 ({REBAL_THRESH*100:.1f}%)，保持原状态文件不变，避免小幅漂移累积逃逸")
 
     print(f"\n{'='*70}")
-    if a.save_state:
+    if _saved_now:
         print(f" 已保存调仓状态 - 下次运行将基于本次仓位做阈值判断")
+    elif a.save_state:
+        print(f" 本周不调仓 - 保留上次实际调仓仓位状态")
     else:
         print(f" 提示: 确认调仓后请加 --save-state 保存仓位状态，下次阈值判断更准")
 

@@ -293,16 +293,11 @@ def _build_next_holdings(cfg):
             return None
 
         def _calc(idx):
-            lookback = max(rl.TREND_CONFIRM + 2, 3)
-            rf = max(rl._START_IDX, idx - lookback)
-            _sel = _pend = None
-            _pc = 0
-            gh = []
-            for ri in range(rf, idx):
-                r = rl.compute(df, ri, prev_sel=_sel, prev_pending=_pend,
-                               prev_pending_count=_pc, gap_history=gh)
-                _sel, _pend, _pc, gh = r.selected, r.pending, r.pending_count, r.gap_history
             sl = rl.replay_stop_loss_state(df, idx)
+            _sel = sl.get('prev_sel')
+            _pend = sl.get('prev_pending')
+            _pc = sl.get('prev_pending_count', 0)
+            gh = list(sl.get('gap_history') or [])
             _prev_g = sl.get('hl_gear')
             res = rl.compute(df, idx, prev_sel=_sel, prev_pending=_pend,
                              prev_pending_count=_pc, gap_history=gh,
@@ -312,9 +307,10 @@ def _build_next_holdings(cfg):
                 a = rl.compute(df, idx, prev_sel=_sel, prev_pending=_pend,
                                prev_pending_count=_pc, gap_history=gh,
                                force_def_floor=rl.MAX_DEF, prev_hl_gear=_prev_g).alloc
-            return a
+            return a, sl.get('prev_al') or {}
 
-        a_next = _calc(n)
+        a_next, a_prev = _calc(n)
+        do_reb, max_chg = rl.should_rebalance(a_next, a_prev) if a_prev else (True, 0.0)
         next_holdings = [
             {"name": e, "weight": round(a_next.get(e, 0) * 100, 1),
              "category": "进攻" if e in OFFENSIVE else "防御"}
@@ -328,6 +324,9 @@ def _build_next_holdings(cfg):
             "next_holdings": next_holdings,
             "this_signal": str(df.index[n - 1].date()), "this_exec": _mon(df.index[n - 1]),
             "next_signal": str(df.index[n].date()), "next_exec": _mon(df.index[n]),
+            "do_rebalance": bool(do_reb),
+            "max_chg_pct": round(float(max_chg) * 100, 1),
+            "rebal_thresh_pct": round(float(cfg.rebalance_threshold) * 100, 1),
         }
     except Exception as ex:  # noqa: BLE001
         print(f"  ⚠️ 下周持仓计算失败，看板退回仅显示本周: {ex}")
@@ -975,7 +974,8 @@ const DATA = __DATA__;
       if (h.weight<0) continue;
       const clr=catClr[h.category];
       const zero = h.weight<0.05;
-      const d10Tag = (div10 && h.name==='红利低波ETF' && !zero) ? ' <span style="font-size:0.66rem;color:#34d399;border:1px solid rgba(52,211,153,0.4);border-radius:4px;padding:0 4px;">自建组合↓</span>' : '';
+      const _cp = (div10 && Number(div10.cash_park_pct) > 0.5) ? ` · 含${Number(div10.cash_park_pct).toFixed(0)}%短融` : '';
+      const d10Tag = (div10 && h.name==='红利低波ETF' && !zero) ? ` <span style="font-size:0.66rem;color:#34d399;border:1px solid rgba(52,211,153,0.4);border-radius:4px;padding:0 4px;">自建组合↓${_cp}</span>` : '';
       htm += `<tr${zero?' style="color:var(--muted)"':''}><td><span style="color:${zero?'var(--muted)':clr}">${h.category==='进攻'?'⚔️':'🛡️'}</span> ${h.name}${d10Tag}</td><td style="font-weight:600">${h.weight.toFixed(1)}%</td><td><div class="hbar">${zero?'':`<div class="hfill" style="width:${h.weight>5?h.weight:5}%;background:${clr}"></div>`}</div></td></tr>`;
     }
     htm += '</tbody></table>';
@@ -991,7 +991,12 @@ const DATA = __DATA__;
   renderHoldings(holdings, 'holdings-this', 'offdef-this');
   // 下周（最新信号 → 下周一目标）
   if (hl && hl.next_holdings) {
-    document.getElementById('hold-next-hd').innerHTML = `🔜 下周仓位（${hl.next_exec} 周一执行）`;
+    const _rebBadge = (typeof hl.do_rebalance === 'boolean')
+      ? (hl.do_rebalance
+        ? ` <span style="font-size:0.7rem;color:#fbbf24;border:1px solid rgba(251,191,36,0.45);border-radius:4px;padding:1px 5px;">触发调仓 Δ${hl.max_chg_pct}%</span>`
+        : ` <span style="font-size:0.7rem;color:#34d399;border:1px solid rgba(52,211,153,0.4);border-radius:4px;padding:1px 5px;">未达${hl.rebal_thresh_pct||2.5}%阈值·不调仓 Δ${hl.max_chg_pct}%</span>`)
+      : '';
+    document.getElementById('hold-next-hd').innerHTML = `🔜 下周仓位（${hl.next_exec} 周一执行）${_rebBadge}`;
     renderHoldings(hl.next_holdings, 'holdings-next', 'offdef-next');
     document.getElementById('hold-note').innerHTML =
       `本周仓位基于 ${hl.this_signal}（周五）收盘信号、已于 ${hl.this_exec} 执行；`+
@@ -1131,12 +1136,15 @@ const DATA = __DATA__;
           skewed.push(`${pk.name}(占股票腿${legW.toFixed(1)}%)`);
         }
         const isHold = pk.action && pk.action.indexOf('保留') >= 0;
-        const actLabel = (equityBudget > 0 && lots === 0) ? '预算不足' : (pk.action || '买入');
-        const actStyle = (equityBudget > 0 && lots === 0)
-          ? 'color:#f87171;background:rgba(248,113,113,0.14);border:1px solid rgba(248,113,113,0.35);padding:1px 6px;border-radius:4px;font-weight:600;'
-          : (isHold
-            ? 'color:#34d399;background:rgba(52,211,153,0.14);border:1px solid rgba(52,211,153,0.35);padding:1px 6px;border-radius:4px;font-weight:600;'
-            : 'color:#60a5fa;background:rgba(96,165,250,0.14);border:1px solid rgba(96,165,250,0.35);padding:1px 6px;border-radius:4px;');
+        const isMacroZero = hlPct < 0.05;
+        const actLabel = isMacroZero ? '宏观清仓(0%)' : ((equityBudget > 0 && lots === 0) ? '预算不足' : (pk.action || '买入'));
+        const actStyle = isMacroZero
+          ? 'color:#fbbf24;background:rgba(251,191,36,0.14);border:1px solid rgba(251,191,36,0.35);padding:1px 6px;border-radius:4px;font-weight:600;'
+          : ((equityBudget > 0 && lots === 0)
+            ? 'color:#f87171;background:rgba(248,113,113,0.14);border:1px solid rgba(248,113,113,0.35);padding:1px 6px;border-radius:4px;font-weight:600;'
+            : (isHold
+              ? 'color:#34d399;background:rgba(52,211,153,0.14);border:1px solid rgba(52,211,153,0.35);padding:1px 6px;border-radius:4px;font-weight:600;'
+              : 'color:#60a5fa;background:rgba(96,165,250,0.14);border:1px solid rgba(96,165,250,0.35);padding:1px 6px;border-radius:4px;'));
         const p3Txt = (pk.pe_3y_chg_pct !== null && pk.pe_3y_chg_pct !== undefined && isFinite(pk.pe_3y_chg_pct))
           ? `${pk.pe_3y_chg_pct >= 0 ? '+' : ''}${Number(pk.pe_3y_chg_pct).toFixed(0)}%` : '—';
         rows += `<tr${lots===0&&equityBudget>0?' style="opacity:0.65"':''}>`
@@ -1172,9 +1180,17 @@ const DATA = __DATA__;
 
       const balSleeveMin = (maxLotCost / 1.4) * Math.max(n, Math.ceil(1.0 / maxSingleFrac));
       const balTotalWan = hlPct > 0 ? Math.ceil(balSleeveMin / (hlPct / 100.0) / 10000) : 0;
-      const addUnboughtGap = Math.max(0, unboughtNeed - Math.max(0, remCash));
+      const capBoundNeed = maxLotCost > 0 ? Math.max(0, maxLotCost / maxSingleFrac - sleeveYuan) : 0;
+      const addUnboughtGap = Math.max(capBoundNeed, Math.max(0, unboughtNeed - Math.max(0, remCash)));
       const balGap = Math.max(0, balSleeveMin - sleeveYuan);
       let warnParts = [];
+      if (hlPct < 0.05) {
+        warnParts.push(
+          `<div style="padding:10px 12px;border-radius:8px;background:rgba(251,191,36,0.10);border:1px solid rgba(251,191,36,0.38);color:#fde68a;font-size:0.76rem;line-height:1.65;margin-bottom:8px;">`
+          + `🛡️ <b>宏观风控 0% 清仓档位生效</b>：当前上方红利低波目标仓位为 0%，请清空个股腿并将资金停泊至国债/短融 ETF，下表仅作最新达标观察池参考。`
+          + `</div>`
+        );
+      }
       if (parkCash > 1) {
         warnParts.push(
           `<div style="padding:10px 12px;border-radius:8px;background:rgba(56,189,248,0.10);border:1px solid rgba(56,189,248,0.38);color:#7dd3fc;font-size:0.76rem;line-height:1.65;margin-bottom:8px;">`
@@ -1210,9 +1226,9 @@ const DATA = __DATA__;
       const perStockTotPct = (hlPct * Math.min(maxSingleFrac, 1.0 / n)).toFixed(1);
       guideEl.innerHTML =
         `<strong style="color:var(--text)">🛒 怎么买 & 什么时候调（Div10 v2.2 宁缺毋滥极简规则）：</strong><br>`
-        + `1. <b>其余 4 只买场内 ETF</b>：纳指ETF (<code>513100</code>，交易前核对实时溢价)、黄金ETF (<code>518880</code>)、国债ETF (<code>511010</code>)、货基/短融ETF (<code>511880</code> / <code>511360</code>) 按上方百分比买入。<br>`
+        + `1. <b>其余 5 只买场内 ETF</b>：纳指ETF (<code>513100</code>，交易前核对实时溢价)、中证500ETF (<code>510500</code>)、黄金ETF (<code>518880</code>)、国债ETF (<code>511010</code>)、货基/短融ETF (<code>511880</code> / <code>511360</code>) 按上方百分比买入。<br>`
         + `2. <b>红利低波腿买这 ${n} 只股票（宁缺毋滥）</b>：单股严格封顶股票腿 <b>${(maxSingleFrac*100).toFixed(0)}%</b>（当前每只约占总资金 <b>${perStockTotPct}%</b>）；若未来某期严格达标股不足 7 只，空位资金直接买 <code>511360/511880</code> 停泊，绝不降低标准凑数。<br>`
-        + `3. <b>何时换股</b>：仅每年 <b>4 月底、10 月底</b> 财报季结束后复筛换股（一年 2 次），平时锁定名单不追涨杀跌；江阴银行等已有持仓在 Top-20 缓冲内优先保留。<br>`
+        + `3. <b>何时换股</b>：仅每年 <b>4 月底、10 月底</b> 财报季结束后复筛换股（一年 2 次），平时锁定名单不追涨杀跌；已有持仓在 Top-20 缓冲内优先保留（减少不必要换手与红利税）。<br>`
         + `4. <b>何时加减仓</b>：仅当上方宏观三档阶梯（<b>${lvls}</b>，死区 ±${div10.deadband || 11}%，紧急清仓 ≤${div10.emergency_exit || 5}%）发生<b>跳档</b>时（历史年均仅 <b>1.8 次</b>），对持仓股票同比例减半或清仓/买回。<br>`
         + `5. <b>红利税优化</b>：A 股分红后持股 ≤1 月卖补税 20%、1 月~1 年卖补税 10%、满 1 年免税（FIFO）。触发 32%→16% 减半时，<b>优先卖出「持股已满 1 年」或「当年尚未除权」的个股</b>；单次最坏按 10% 计税约 ¥660（占 100 万仅 0.066%），远低于 ETF 每年固定 0.60% 管理托管费（¥1,920/年）。`;
     };

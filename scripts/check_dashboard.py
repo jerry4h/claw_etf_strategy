@@ -204,7 +204,7 @@ def main() -> int:
                         print(f"[PASS] 12. 历史持仓成分数据完整（{len(hh_w)} 只ETF × {len(hh.get('dates', []))} 周；主力追踪已隐藏）")
                     else:
                         print("[FAIL] 12. 历史持仓成分数据缺失或不完整")
-                        fails += 1
+                        failed += 1
                 else:
                     print("[FAIL] 12. 主力追踪图表: share_trends 为空")
                     failed += 1
@@ -350,7 +350,8 @@ def main() -> int:
                 print(f"[FAIL] 16. 仓位与引擎不一致: {'; '.join(mism[:6])}")
                 failed += 1
         except Exception as e:  # noqa: BLE001
-            print(f"[PASS] 16. 仓位与引擎一致性（引擎不可用，跳过）: {str(e)[:80]}")
+            print(f"[FAIL] 16. 仓位与引擎一致性异常: {str(e)[:120]}")
+            failed += 1
     else:
         print("[FAIL] 16. 仓位与引擎一致性: 未找到 DATA JSON")
         failed += 1

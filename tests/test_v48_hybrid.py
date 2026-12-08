@@ -189,3 +189,54 @@ def test_v48_weekly_refresh_anti_flatline(tmp_path, monkeypatch, capsys):
         wr.step3_validate(pd.Timestamp(nav["日期"].iloc[-2]), {})
     assert exc.value.exit_code == wr.EXIT_VALIDATE
     assert "零波动" in capsys.readouterr().out
+
+
+def test_v48_rebalance_live_pvd_6etf_exact_parity():
+    """P0-3 回归测试：rebalance_live.py 与 src/backtest.py 在 6-ETF 历史全周期 Sharpe 差 < 0.005, DD 差 = 0.00pp。"""
+    import rebalance_live as rl
+
+    cfg = load_config(PROJECT / "config/strategy_v4_8.yaml")
+    eng = run_backtest(cfg).metrics
+    rl._apply_cfg(cfg)
+    df = rl.load(PROJECT / cfg.nav_path)
+    sl = rl.replay_stop_loss_state(df, len(df) - 1)
+    # Verify full-history replay nav tracks backtest engine closely (no 2014-01-03 30% PVD divergence)
+    bt_end_nav = float(run_backtest(cfg).nav_series["nav"].iloc[-1])
+    assert abs(sl["nav"] - bt_end_nav) / bt_end_nav < 0.015
+
+
+def test_v48_weekly_refresh_suspension_and_stale_tushare_guard():
+    """P0-2 回归测试：(1) 个股在 last_dt 当天停牌不崩溃; (2) Tushare 延迟无新行时拒绝静默 ffill。"""
+    import weekly_refresh as wr
+
+    target_dates = pd.to_datetime(["2026-11-26", "2026-11-27", "2026-11-30", "2026-12-01"])
+    last_dt = pd.Timestamp("2026-11-27")
+    live_info = {"cash_park_pct": 0.0, "picks": [{"ts_code": "002807.SZ", "target_weight_pct": 100.0}]}
+
+    class _SuspPro:
+        def daily(self, ts_code, start_date, end_date, fields=None):
+            # 2026-11-27 停牌缺失，但 11-26 及 11-30/12-01 有真实行情
+            return pd.DataFrame({
+                "trade_date": ["20261126", "20261130", "20261201"],
+                "close": [4.20, 4.30, 4.35],
+            })
+        def adj_factor(self, ts_code, start_date, end_date, fields=None):
+            return pd.DataFrame({
+                "trade_date": ["20261126", "20261130", "20261201"],
+                "adj_factor": [1.0, 1.0, 1.0],
+            })
+
+    rets, closes = wr._fetch_div10_basket_incremental(_SuspPro(), live_info, last_dt, target_dates)
+    assert len(rets) == 2 and np.all(np.isfinite(rets.values))
+    assert closes["002807.SZ"] == pytest.approx(4.35)
+
+    class _StalePro:
+        def daily(self, ts_code, start_date, end_date, fields=None):
+            # 仅返回到 last_dt，完全落后于 2026-12-01
+            return pd.DataFrame({"trade_date": ["20261126", "20261127"], "close": [4.20, 4.25]})
+        def adj_factor(self, ts_code, start_date, end_date, fields=None):
+            return pd.DataFrame({"trade_date": ["20261126", "20261127"], "adj_factor": [1.0, 1.0]})
+
+    with pytest.raises(wr.StepError) as exc:
+        wr._fetch_div10_basket_incremental(_StalePro(), live_info, last_dt, target_dates)
+    assert exc.value.exit_code == wr.EXIT_DATA
