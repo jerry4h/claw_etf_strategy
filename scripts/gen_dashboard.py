@@ -703,11 +703,7 @@ body {font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,'Noto Sans 
 <div class="panel" id="div10-panel" style="margin-bottom:16px;">
   <h2 style="display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:8px;">
     <span>📋 自建红利低波组合 (Div10 v2.2 · 严格筛选/单股≤15%) · 实盘买入清单与操作说明</span>
-    <span style="display:inline-flex;align-items:center;gap:6px;text-transform:none;letter-spacing:0;font-size:0.76rem;color:var(--text);">
-      总资金(万元):
-      <input id="div10-cap-input" type="number" min="1" max="50000" step="10" value="100"
-             style="width:74px;background:rgba(11,17,33,0.9);color:var(--accent);border:1px solid var(--border);border-radius:6px;padding:3px 8px;font-weight:700;font-size:0.8rem;">
-    </span>
+    <span style="text-transform:none;letter-spacing:0;font-size:0.72rem;color:var(--muted);">按上方「策略持仓」总资金自动计算</span>
   </h2>
   <div id="div10-summary" style="font-size:0.78rem;color:var(--muted);margin-bottom:10px;line-height:1.6;"></div>
   <div id="div10-warn" style="margin-bottom:12px;"></div>
@@ -1061,8 +1057,6 @@ const DATA = __DATA__;
   };
   if (holdCapInput) {
     holdCapInput.addEventListener('input', () => {
-      const d10Cap = document.getElementById('div10-cap-input');
-      if (d10Cap && d10Cap.value !== holdCapInput.value) d10Cap.value = holdCapInput.value;
       renderAllHoldings();
       if (_syncDiv10Fn) _syncDiv10Fn();
     });
@@ -1077,7 +1071,7 @@ const DATA = __DATA__;
     const hlObj = (nextHolds || []).find(x => x.name === '红利低波ETF');
     const hlPct = hlObj ? hlObj.weight : 32.0;
     const maxSingleFrac = Math.min(1.0, Math.max(0.05, (Number(div10.max_single_pct) || 15.0) / 100.0));
-    const capInput = document.getElementById('div10-cap-input');
+
     const estBuyFee = amt => (amt > 0 ? Math.max(5, amt * 0.0005) : 0); // 保守按万5且最低5元/笔预留买入手续费
     const allocateBudgetSafeLots = (picks, sleeveBudget, maxSingle) => {
       const n = picks.length;
@@ -1140,9 +1134,7 @@ const DATA = __DATA__;
       return { lots, built: tot.built, totalFee: tot.totalFee, equityBudget, parkCash, perStock };
     };
     const renderDiv10 = () => {
-      const rawVal = Number(capInput.value);
-      const totalWan = (Number.isFinite(rawVal) && rawVal > 0) ? rawVal : 100;
-      const totalYuan = totalWan * 10000;
+      const totalYuan = getHoldTotalYuan();
       const sleeveYuan = totalYuan * (hlPct / 100.0);
       const picks = div10.picks || [];
       const n = picks.length;
@@ -1294,11 +1286,6 @@ const DATA = __DATA__;
         + `5. <b>红利税优化</b>：A 股分红后持股 ≤1 月卖补税 20%、1 月~1 年卖补税 10%、满 1 年免税（FIFO）。触发 32%→16% 减半时，<b>优先卖出「持股已满 1 年」或「当年尚未除权」的个股</b>；单次最坏按 10% 计税约 ¥660（占 100 万仅 0.066%），远低于 ETF 每年固定 0.60% 管理托管费（¥1,920/年）。`;
     };
     _syncDiv10Fn = renderDiv10;
-    capInput.addEventListener('input', () => {
-      if (holdCapInput && holdCapInput.value !== capInput.value) holdCapInput.value = capInput.value;
-      renderAllHoldings();
-      renderDiv10();
-    });
     renderDiv10();
   } else if (d10Panel) {
     d10Panel.remove();
