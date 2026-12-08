@@ -343,7 +343,7 @@ def step2b_update_daily_nav():
 
 
 def step2c_update_513100_premium():
-    """增量补齐 data/premium_513100SH.csv（513100 QDII 溢价率，供 v4.7 阶梯溢价路由使用）。"""
+    """增量补齐 data/premium_513100SH.csv（513100 QDII 溢价率，供 v4.7/v4.8 阶梯溢价减仓使用）。"""
     if not PREMIUM_513100_FILE.exists():
         return 0, '513100 溢价文件不存在，跳过'
     old = pd.read_csv(PREMIUM_513100_FILE)
@@ -377,7 +377,7 @@ def _fetch_div10_basket_incremental(
     pro, live_info: dict, last_dt: pd.Timestamp, target_dates: pd.DatetimeIndex
 ) -> tuple[pd.Series, dict[str, float]]:
     """通过 Tushare daily + adj_factor 增量计算当前实盘持仓 Div10 v2.2 篮子日收益率（买持漂移权重）。
-    P0-2 严格防线：
+    P0-2 校验规则：
       1. 在完整回看窗口先 ffill 再切片 [>=last_dt]，彻底消除个股在 last_dt 当天停牌引发的 NaN 崩溃；
       2. 强制校检至少 80% 活跃持仓在 new_dates.max() 拥有最新 Tushare 行情，杜绝 Tushare 延迟时静默 ffill 0%；
       3. 直接返回最新收盘价供 live JSON 同步，消除二次重复拉取与静默异常吞没。"""
@@ -471,7 +471,7 @@ def _is_semiannual_rebal_due(latest_dt: pd.Timestamp, live_as_of: str) -> bool:
 
 def step2d_sync_hybrid_div10():
     """同步 v4.8 混合净值文件 (hybrid_weekly_div10v22.csv & hybrid_daily_div10v22.csv)。
-    P0-1 / P0-2 防线：
+    P0-1 / P0-2 校验规则：
       1. 先用旧持仓篮子通过 Tushare 实时前复权收益完成过去一周日/周净值续链（零前视、拒静默 ffill）；
       2. 周频续链前强制校验日频末行已覆盖周频新日期；
       3. 仅在完成本周净值计算后，若显式开启 CLAW_REFRESH_DIV10_REBAL=1 或命中 4/10 月末换股窗口，

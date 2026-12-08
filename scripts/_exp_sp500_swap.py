@@ -546,7 +546,7 @@ def write_report(build_info, bt, attr, prem, diag, source):
     ap = lines.append
     ap('# 实验报告: 进攻池 纳指ETF(513100) → 标普500ETF(513500) 替换定量评估')
     ap('')
-    ap('任务ID: 16 | 策略: v4.4 (相关性危机轴闭环生产版) | 引擎零改动, 仅换数据列')
+    ap('任务ID: 16 | 策略: v4.4 (相关性危机保护升级生产版) | 引擎零改动, 仅换数据列')
     ap('')
     ap('## 0. TL;DR')
     ap('')

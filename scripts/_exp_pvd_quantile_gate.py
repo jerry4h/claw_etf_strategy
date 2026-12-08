@@ -9,7 +9,7 @@ crisis_corr 联动边际预期低且各增一个过拟合面, 本轮不做。
 disp_i = std(pvd[i, off_idx])——离散度高 = PVD 能区分进攻资产 (tiebreaker
 有意义); 离散度≈0 = PVD 无排序信息。disp 的 expanding 分位 q_i (无前视) 作门控。
 
-变体 (基座 = v4.5-pvd 生产 config, monkeypatch PVD 注入块, 零 src/ 改动):
+变体 (基准配置 = v4.5-pvd 生产 config, monkeypatch PVD 注入块, 零 src/ 改动):
   BASE : 生产现状 (vol∈[p25,p75] AND top2 mom gap<0.05 → score += pvd_w×pvd)
   B2-V1: 叠加门 — 现状双门 AND q_i ≥ 0.5 (PVD 离散度处自身历史上半区才注入)
   B2-V2: 替换门 — vol 门 AND q_i ≥ 0.5 (去掉 gap 硬门, 改由 PVD 自身强度门控)
@@ -172,7 +172,7 @@ def block_bootstrap_paths(weekly_df, n_paths, block, seed):
 def main():
     t0 = time.time()
     cfg = load_config(CFG45)
-    assert cfg.pvd_enabled, "B2 基座须 pvd_enabled"
+    assert cfg.pvd_enabled, "B2 基准配置须 pvd_enabled"
 
     print("[realized] 各变体真实历史回测 ...")
     res = {"q_gate": Q_GATE, "variants": {}}
@@ -235,7 +235,7 @@ def main():
 def render_md(res):
     L = []
     L.append("# 实验: B2 PVD quantile 门控单点验证\n")
-    L.append(f"> {pd.Timestamp.today().date()} | 基座 v4.5-pvd 生产 config | q_gate={res['q_gate']} | "
+    L.append(f"> {pd.Timestamp.today().date()} | 基准配置 v4.5-pvd 生产 config | q_gate={res['q_gate']} | "
              f"bootstrap block=13 n={BOOT_N} | 脚本 `scripts/_exp_pvd_quantile_gate.py` | 零 src/ 改动\n")
     L.append("## 1. 设计\n")
     L.append("PVD 截面离散度 disp_i = std(pvd[i, off_idx]); expanding 分位 q_i (无前视)。"

@@ -321,7 +321,7 @@ def attack_A2(cfg, weekly, bounds, base_res):
 
     found = {"F1": None, "F2": None, "F3": None}
     for n in (1, 2, 3):
-        # x 上限: 保证扰动后仍在历史范围内的上界近似 (逐资产 clamp 会自动兜底)
+        # x 上限: 保证扰动后仍在历史范围内的上界近似 (逐资产 clamp 会自动默认回退)
         x_hi = 0.20
         pert, applied = perturb_nav(weekly, make_edits(x_hi, n), bounds)
         ev_hi = evaluate(cfg, pert, "a2")

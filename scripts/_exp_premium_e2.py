@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 # -*- coding: utf-8 -*-
-"""任务20 (E2): 纳指腿改用场外联接基金的执行代价 — T+lag 滞后成本 + 费率差。
+"""任务20 (E2): 纳指仓位改用场外联接基金的执行代价 — T+lag 滞后成本 + 费率差。
 
 背景: E1 量化场内 513100 的溢价侵蚀; 本实验量化替代路径 "场外联接基金
 (按净值申赎、无溢价)" 的执行代价, 两者对比决定场外路径是否成立。
@@ -15,7 +15,7 @@
      把 cost_t 从当周策略收益中扣除, 重算净值与指标。
   3. 日频净值用 adj_nav (513100 于 2022-01-13 份额拆分, unit_nav 跳变,
      adj_nav 连续; 短窗收益比值两者仅在拆分日不同)。
-  4. 费率差: 联接基金持有成本差 +0.4pp/年 (0.3~0.5 中值), 按纳指腿
+  4. 费率差: 联接基金持有成本差 +0.4pp/年 (0.3~0.5 中值), 按纳指仓位
      时间加权平均仓位折算为周度拖累 w_t × 0.004/52。
   5. 敏感性: 随机 lag ∈ {1,2} (seed=20260731, 100 次抽样) 模拟申赎确认不确定性。
 
@@ -65,7 +65,7 @@ def load_daily_nav() -> pd.Series:
 
 
 def build_trades(result, weekly_dates: pd.DatetimeIndex) -> pd.DataFrame:
-    """从 weekly_records 提取纳指腿逐周仓位与 Δw, 并映射每笔的成交日 T。
+    """从 weekly_records 提取纳指仓位逐周仓位与 Δw, 并映射每笔的成交日 T。
 
     record 日期 = w_index[i+1] (下一周才知道收益), 仓位 alloc 在 w_index[i]
     (决策周五) 收盘成交 → 成交日 T = 该 record 日期在周线索引中的前一个锚点。
@@ -163,7 +163,7 @@ def main():
     n_trades = int(traded_mask.sum())
     sum_abs_dw = float(np.abs(dw).sum())
     avg_w = float(trades['w_nasdaq'].mean())
-    print(f'周数 {n_weeks}, 纳指腿调仓笔数 {n_trades}, Σ|Δw| {sum_abs_dw:.2f}, '
+    print(f'周数 {n_weeks}, 纳指仓位调仓笔数 {n_trades}, Σ|Δw| {sum_abs_dw:.2f}, '
           f'时间加权平均仓位 {avg_w*100:.2f}%')
 
     r_lag = lag_return_lookup(daily_nav, trades['trade_date'], max_lag=3)
@@ -285,20 +285,20 @@ def write_md(payload, scen, base_m, config):
                 f"{m['max_drawdown']*100:.2f}% |")
 
     lines = []
-    lines.append('# E2: 纳指腿改用场外联接基金 — T+lag 滞后成本 + 费率差')
+    lines.append('# E2: 纳指仓位改用场外联接基金 — T+lag 滞后成本 + 费率差')
     lines.append('')
     lines.append(f'- 基线: v4.4 生产 NAV 回测 ({payload["config"]}), 周五收盘 NAV 成交')
     lines.append(f"- 基线指标: 年化 **{ba:.2f}%**, Sharpe **{bs:.3f}**, "
                  f"最大回撤 {base_m['max_drawdown']*100:.2f}%, 共 {nas['n_weeks']} 周 "
                  f"(≈{nas['n_weeks']/52:.1f} 年)")
-    lines.append(f"- 纳指腿: 时间加权平均仓位 **{nas['avg_weight']*100:.2f}%**, "
+    lines.append(f"- 纳指仓位: 时间加权平均仓位 **{nas['avg_weight']*100:.2f}%**, "
                  f"调仓笔数 {nas['n_trades']}, 累计换手 Σ|Δw| = {nas['sum_abs_dw']:.2f}")
     lines.append('- 日频净值: 513100 fund_nav 的 adj_nav (2022-01-13 份额拆分导致 '
                  'unit_nav 跳变, adj_nav 连续; 除拆分日外两者短窗收益比值完全一致)')
     lines.append('')
     lines.append('## 方法与符号推导')
     lines.append('')
-    lines.append('设决策周五 T, 该周纳指腿调仓量 Δw (>0 买入, <0 卖出), '
+    lines.append('设决策周五 T, 该周纳指仓位调仓量 Δw (>0 买入, <0 卖出), '
                  '滞后期净值收益 r_lag = nav(T+lag)/nav(T) − 1。')
     lines.append('')
     lines.append('- **买入 (Δw>0)**: 基线在 T 以 nav(T) 建仓, 场外申购在 T+lag 才按 '

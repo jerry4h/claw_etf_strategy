@@ -27,11 +27,11 @@ Step 5: git commit + push（仅全链路成功后）
 | 1 | tushare | OHLC + amount + fund_share | 主用，需 token（1 年期） |
 | 2 | 新浪日K | close + volume（amount=close×vol 近似，误差 ±1.3%） | 免费，无 token |
 | 3 | baostock | 原生 amount（元÷1000），仅 2026+ | 补充增量 |
-| 4 | 腾讯 | volume（手）| 兜底 |
+| 4 | 腾讯 | volume（手）| 默认回退 |
 
 **降级规则**：主源失败时打印 warning + 自动切换备选源，不中断管线。
 
-## 安全铁律
+## 安全规范
 
 1. **Token 永不入库/日志**：.env 在 .gitignore；日志掩码 `***TOKEN***`；提交前 grep 确认
 2. **敏感数据 gitignore**：`data/national_team/` 全目录不入 git

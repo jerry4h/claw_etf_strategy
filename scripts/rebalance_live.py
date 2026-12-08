@@ -357,7 +357,7 @@ def compute(nav, i, prev_sel=None, prev_pending=None, prev_pending_count=0, gap_
     else:
         eff_hl_ratio = HONGLI_RATIO
 
-    # v4.7/v4.8 债熊防御路由器 (与 src/backtest.py 同口径)
+    # v4.7/v4.8 国债走弱防御切换 (与 src/backtest.py 同口径)
     _bond_to_cash = getattr(cfg, 'cash_base_ratio', 0.0) if _cash_col else 0.0
     if getattr(cfg, 'bond_stress_enabled', False) and _bond_col and _bond_col in nav.columns:
         _bm_w = getattr(cfg, 'bond_stress_mom_window', 8)
@@ -412,7 +412,7 @@ def compute(nav, i, prev_sel=None, prev_pending=None, prev_pending_count=0, gap_
         alloc, prev_hl_gear, _hl_col, _bond_col, _cash_col, cfg
     )
 
-    # v4.7/v4.8 QDII 513100 溢价路由 (与 src/backtest.py 同口径)
+    # v4.7/v4.8 QDII 513100 溢价减仓 (与 src/backtest.py 同口径)
     if getattr(cfg, 'qdii_premium_enabled', False) and alloc.get('纳指ETF', 0) > 0:
         _prem_p = Path(getattr(cfg, 'qdii_premium_path', 'data/experiments/v4_7_fullday/premium_513100SH_latest.csv'))
         if not _prem_p.is_absolute():
@@ -534,7 +534,7 @@ def fmt_alloc(alloc, amount=1000000):
     for e in ordered:
         w = alloc.get(e, 0)
         if w > 0.001:
-            tag = " [自建Div10 v2.2宁缺毋滥≤15%]" if (e == '红利低波ETF' and getattr(cfg, 'hongli_gear_enabled', False)) else ""
+            tag = " [自建Div10 v2.2 精选红利≤15%]" if (e == '红利低波ETF' and getattr(cfg, 'hongli_gear_enabled', False)) else ""
             lines.append(f"  {e:<10s} {w*100:>5.1f}%  ~ {w*amount:>9,.0f}元{tag}")
     lines.append(f"  {'合计':<10s} {sum(alloc.values())*100:>5.1f}%  ~ {sum(alloc.values())*amount:>9,.0f}元")
     return '\n'.join(lines)
@@ -577,7 +577,7 @@ def main():
     p.add_argument('--amount', type=float, default=1000000, help='总资金(元, 默认 100 万)')
     p.add_argument('--save-state', action='store_true', help='确认调仓并保存状态')
     p.add_argument('--premium-check', action='store_true',
-                   help='调仓日溢价哨兵: 拉取QDII最新溢价并提示(只提示不自动切换, 任务22)')
+                   help='调仓日溢价检查: 拉取QDII最新溢价并提示(只提示不自动切换)')
     a = p.parse_args()
 
     # P0-3: 按 --config 切换生产配置 (重派生模块常量 + taper-aware 预热)
@@ -759,9 +759,9 @@ def main():
                         _hc = _frac
                 _dest_name = '货基ETF (511880.SH)' if getattr(cfg, 'cash_etf_enabled', False) else '国债ETF (511010.SH)'
                 if _hc > 0:
-                    print(f"\nQDII 溢价路由 (513100, T-{_lag_d}官方): 溢价 {float(_val)*100:+.2f}% → 触发纳指折减 {_hc*100:.0f}%，折减仓位转入 {_dest_name}")
+                    print(f"\nQDII 溢价减仓 (513100, T-{_lag_d}官方): 溢价 {float(_val)*100:+.2f}% → 触发纳指减仓 {_hc*100:.0f}%，减仓部分转入 {_dest_name}")
                 else:
-                    print(f"\nQDII 溢价路由 (513100, T-{_lag_d}官方): 溢价 {float(_val)*100:+.2f}% → 未触发折减")
+                    print(f"\nQDII 溢价减仓 (513100, T-{_lag_d}官方): 溢价 {float(_val)*100:+.2f}% → 未触发减仓")
         else:
             print(f"\n  ⚠️ [告警] 513100 溢价文件缺失: {_prem_p}")
     print(f"\n-- 下周一持仓 --")
@@ -772,10 +772,10 @@ def main():
         _lvls = "/".join(f"{x*100:.0f}%" for x in cfg.hongli_gear_levels)
         print(f"\n  [v4.8 Div10 三档阶梯] 档位={_lvls} (死区±{cfg.hongli_gear_deadband*100:.0f}%, 紧急清仓<={cfg.hongli_gear_emergency_exit*100:.0f}%)")
         if _hl_amt >= 1000:
-            print(f"  → 本周目标档位: {_hl_w*100:.0f}% (~¥{_hl_amt:,.0f}) | 如需生成/核对 Div10 v2.2 排雷个股手数:")
+            print(f"  → 本周目标档位: {_hl_w*100:.0f}% (~¥{_hl_amt:,.0f}) | 如需生成或核对 Div10 v2.2 个股买入股数:")
             print(f"    /home/ubuntu/ashare_qdlv20/.venv/bin/python /home/ubuntu/claw_etf_strategy/scripts/run_div10_etf.py --capital {int(round(_hl_amt))}")
         else:
-            print(f"  → 本周目标档位: 0% (空仓避险) | 无需买入个股，红利低波腿资金全部停泊短融/货基 ETF")
+            print(f"  → 本周目标档位: 0% (清仓观望) | 无需买入个股，红利低波资金全部配置短融/货基 ETF")
 
     if prev_al:
         _, cur_mc = should_rebalance(alloc, prev_al)
@@ -792,16 +792,16 @@ def main():
         print(f"     - 溢价 > 2%: 建议延迟买入或减少仓位")
         print(f"     溢价买入的收益需覆盖溢价回落风险。")
 
-    # 调仓日溢价哨兵 (--premium-check): 惰性导入, 默认路径/模块导入期零网络依赖
+    # 调仓日溢价检查 (--premium-check): 惰性导入, 默认路径与模块导入期零网络依赖
     if a.premium_check:
         try:
             import importlib.util as _ilu
             _spec = _ilu.spec_from_file_location('premium_sentinel', Path(__file__).parent / 'premium_sentinel.py')
             _ps = _ilu.module_from_spec(_spec); _spec.loader.exec_module(_ps)
             print('\n' + _ps.advise(_ps.fetch_premiums()))
-            print(_ps.collapse_report())  # v2 回落防线 (任务28), 自身兜底不抛
+            print(_ps.collapse_report())  # 溢价回落预警 (任务28), 异常时内部降级不抛错
         except Exception as _e:
-            print(f"\n  ⚠️ 溢价哨兵降级: 获取/判定失败({str(_e)[:80]}), 不影响以上调仓建议")
+            print(f"\n  ⚠️ 溢价检查降级: 获取/判定失败({str(_e)[:80]}), 不影响以上调仓建议")
 
     _saved_now = False
     if a.save_state:

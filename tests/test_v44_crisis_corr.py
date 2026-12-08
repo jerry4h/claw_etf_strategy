@@ -1,4 +1,4 @@
-"""单元测试 — v4.4 相关性危机轴闭环（T3 测试套件）。
+"""单元测试 — v4.4 相关性危机保护升级（T3 测试套件）。
 
 覆盖:
 1. classic 路径逐位不变（flag=False 时 compute_crisis_boost ≡ _compute_crisis_boost_classic + pin 值防漂移）

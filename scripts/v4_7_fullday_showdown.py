@@ -401,7 +401,7 @@ def generate_track_candidates(track: str, seed: int = 20261204, n_lhs: int = 160
                 "max_def": float(rng.choice([0.83, 0.88])),
             })
     else:
-        # Track B: 5-ETF 原池极致优化
+        # Track B: 5-ETF 原池深度优化
         for vmode, alpha in [("nasdaq", 0.0), ("offensive_blend", 0.30), ("offensive_blend", 0.45), ("offensive_blend", 0.60), ("offensive_max", 0.0)]:
             for bs_on, bs_shift, hl_cap in [(False, 0.0, 0.90), (True, 0.40, 0.85), (True, 0.70, 0.90)]:
                 for pvd_m in ["legacy", "offensive_score_23"]:
@@ -526,7 +526,7 @@ def run_phase2(base: StrategyConfig, dc6: pd.DataFrame, do6: pd.DataFrame, p1: d
         return json.loads(p2_file.read_text(encoding="utf-8"))
 
     log("============================================================")
-    log("PHASE 2: 513100 QDII 溢价路由消融 + 条件日频止损对照")
+    log("PHASE 2: 513100 QDII 溢价减仓消融 + 条件日频止损对照")
     log("============================================================")
     tier_presets = {
         "off": (False, ((0.05, 0.50),)),
@@ -855,7 +855,7 @@ def build_report_and_dashboard(p1: dict, p2: dict, p3: dict, p4: dict) -> tuple[
 | `Track A (6-ETF)` | {p3['A_6etf_champion']['slippage']['5bp']['sharpe']:.3f} | {p3['A_6etf_champion']['slippage']['10bp']['sharpe']:.3f} | {p3['A_6etf_champion']['slippage']['20bp']['sharpe']:.3f} | {p3['A_6etf_champion']['slippage']['30bp']['sharpe']:.3f} | {p3['A_6etf_champion']['walk_forward']['2014_2016']['sharpe']:.2f} | {p3['A_6etf_champion']['walk_forward']['2017_2019']['sharpe']:.2f} | {p3['A_6etf_champion']['walk_forward']['2020_2022']['sharpe']:.2f} | {p3['A_6etf_champion']['walk_forward']['2023_2026']['sharpe']:.2f} |
 | `Track B (5-ETF)` | {p3['B_5etf_champion']['slippage']['5bp']['sharpe']:.3f} | {p3['B_5etf_champion']['slippage']['10bp']['sharpe']:.3f} | {p3['B_5etf_champion']['slippage']['20bp']['sharpe']:.3f} | {p3['B_5etf_champion']['slippage']['30bp']['sharpe']:.3f} | {p3['B_5etf_champion']['walk_forward']['2014_2016']['sharpe']:.2f} | {p3['B_5etf_champion']['walk_forward']['2017_2019']['sharpe']:.2f} | {p3['B_5etf_champion']['walk_forward']['2020_2022']['sharpe']:.2f} | {p3['B_5etf_champion']['walk_forward']['2023_2026']['sharpe']:.2f} |
 
-### 6-ETF 防御压舱石 2020–2026 子样本对照（511880 银华日利 vs 511360 短融ETF）
+### 6-ETF 低风险防御资产 2020–2026 子样本对照（511880 银华日利 vs 511360 短融ETF）
 - **`511880.SH` 银华日利**：Sharpe `{yh_dr['511880_yinhua_rili']['sharpe']:.3f}`，日频 MaxDD `{yh_dr['511880_yinhua_rili']['max_dd']*100:.2f}%`，年化 `{yh_dr['511880_yinhua_rili']['ann_ret']*100:.2f}%`
 - **`511360.SH` 短融ETF**：Sharpe `{yh_dr['511360_duanrong']['sharpe']:.3f}`，日频 MaxDD `{yh_dr['511360_duanrong']['max_dd']*100:.2f}%`，年化 `{yh_dr['511360_duanrong']['ann_ret']*100:.2f}%`
 

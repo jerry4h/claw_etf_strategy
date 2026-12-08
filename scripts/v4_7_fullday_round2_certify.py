@@ -44,7 +44,7 @@ def main() -> None:
     v46 = p1["v46_baseline"]
     sh_gate = round(v46["daily_sharpe"] - 0.02, 4)
 
-    # 汇总 Phase 1 全部 DD<=7.00% 且 Adv3 PASS 的种子 + 1 组 6-ETF 债熊路由显式对照
+    # 汇总 Phase 1 全部 DD<=7.00% 且 Adv3 PASS 的种子 + 1 组 6-ETF 国债走弱切换显式对照
     qdii_tiers = [[0.03, 0.25], [0.05, 0.50], [0.08, 0.75]]
     finalists = {"A_6etf": [], "B_5etf": []}
     for tr in ("A_6etf", "B_5etf"):
@@ -55,7 +55,7 @@ def main() -> None:
                 p["qdii_premium_tiers"] = qdii_tiers
                 finalists[tr].append({"name": f"{it['id']}_qdii358", "params": p})
 
-    # 额外加入 1 组 6-ETF 极简基座 + 债熊路由器 (测试债熊路由在 7-seed 中的真实增益)
+    # 额外加入 1 组 6-ETF 基础方案 + 国债走弱切换 (测试国债走弱切换在 7-seed 中的真实增益)
     finalists["A_6etf"].append({
         "name": "A_6etf_054_bs80_qdii358",
         "params": {

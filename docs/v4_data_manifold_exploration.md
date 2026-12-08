@@ -15,7 +15,7 @@
 
 本设计提供：①一套量化"数据/regime 层过拟合"的方法；②基于原型的初步发现；③诚实的局限性；④v4.0 候选改造方向（待评估）。
 
-**铁律**：当前原型 `data_manifold.py` 只读使用 `run_backtest`，不修改 `src/`、`config/`、生产数据。v3.1 生产回测复现 Sharpe 1.6096/MDD 0.0697 不变（已验证）。
+**基本原则**：当前原型 `data_manifold.py` 只读使用 `run_backtest`，不修改 `src/`、`config/`、生产数据。v3.1 生产回测复现 Sharpe 1.6096/MDD 0.0697 不变（已验证）。
 
 ---
 

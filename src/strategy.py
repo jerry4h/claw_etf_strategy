@@ -221,32 +221,32 @@ class StrategyConfig:
     pvd_score_gap_threshold: float = 0.05
     pvd_vol_pct_range: tuple = (0.25, 0.75)
     pvd_gate_mode: str = 'legacy'     # v4.7: 'legacy' | 'offensive_score_23'
-    # === v4.7 多腿/组合级波动率防御 ===
+    # === v4.7 多资产/组合级波动率防御 ===
     vol_defense_mode: str = 'nasdaq'  # 'nasdaq' | 'offensive_max' | 'offensive_blend' | 'portfolio_target'
     portfolio_target_vol: float = 0.08  # 仅 vol_defense_mode=='portfolio_target' 时使用
     vol_blend_alpha: float = 0.50       # offensive_blend 权重: nasdaq + alpha * max(0, max_sel - nasdaq)
     track_weight_drift: bool = False  # v4.7: 回测自然仓位漂移
-    # === v4.7/v4.8 6-ETF 货币/短债压舱石 + 债熊防御路由器 + QDII 溢价路由 ===
+    # === v4.7/v4.8 6-ETF 货币/短融资产 + 国债走弱防御切换 + QDII 溢价减仓 ===
     cash_etf_enabled: bool = False
     cash_base_ratio: float = 0.0            # 常规状态下，非红利防御仓位(国债+货基)中配置货基ETF的基准比例
     cash_synthetic_annual_rate: float = 0.020  # 5-ETF 合成对抗路径下货基ETF的保守年化收益率(低于rf=2.5%,零白送alpha)
     bond_stress_enabled: bool = False
     bond_stress_mom_window: int = 8         # 国债ETF动量观察窗口(周)
-    bond_stress_mom_threshold: float = 0.0  # 国债动量低于该阈值触发债熊防御路由
+    bond_stress_mom_threshold: float = 0.0  # 国债动量低于该阈值触发国债走弱切换
     bond_stress_dd_window: int = 26         # 国债ETF回撤观察窗口(周)
-    bond_stress_dd_threshold: float = 0.015 # 国债回撤超过该阈值触发债熊防御路由
+    bond_stress_dd_threshold: float = 0.015 # 国债回撤超过该阈值触发国债走弱切换
     bond_stress_shift: float = 0.80         # 触发时将国债份额向货基(6-ETF)或红利(5-ETF)切换的比例
-    bond_stress_5etf_hl_cap: float = 0.90   # 5-ETF 模式下债熊路由切换后的红利占比上限
+    bond_stress_5etf_hl_cap: float = 0.90   # 5-ETF 模式下国债走弱切换后的红利占比上限
     qdii_premium_enabled: bool = False
     qdii_premium_path: str = 'data/experiments/v4_7_fullday/premium_513100SH_latest.csv'
     qdii_premium_tiers: tuple = ((0.05, 0.50),)  # ((溢价阈值, 纳指仓位折减比例), ...)
     qdii_premium_lag_days: int = 2               # QDII 官方净值披露滞后保护(默认 T-2 交易日, 零前视)
-    # === v4.8 红利低波/自建Div10 三档阶梯量化 (防个股碎单换手, 严守宏观防线) ===
+    # === v4.8 红利低波/自建Div10 三档仓位量化 (减少个股零碎换手, 遵循宏观风控) ===
     hongli_gear_enabled: bool = False
     hongli_gear_levels: tuple = (0.32, 0.16, 0.0)   # (高档, 中档, 清仓档)
     hongli_gear_deadband: float = 0.11              # 换档死区 (抑制微调碎单)
     hongli_gear_emergency_exit: float = 0.05        # 原始仓位 <= 该阈值直接清仓 (不被死区卡住)
-    hongli_gear_extra_fee: float = 0.0              # 个股腿调仓额外单边冲击/印花税摩擦 (如 0.0015)
+    hongli_gear_extra_fee: float = 0.0              # 红利个股调仓额外单边冲击与印花税摩擦 (如 0.0015)
 
     # === PE 估值防御调制 (v4.6) === DISABLED by default
     # E2 依据: exp_pe_defense_e2.md — pe_pct(t-1)>阈值 时 def_ratio +δ (封顶 max_def)
@@ -771,7 +771,7 @@ def allocate(
         if len(rest_idx) == 1:
             alloc[rest_idx[0]] = defense_ratio * (1 - hl_ratio)
         elif len(rest_idx) >= 2:
-            # 区分国债与货基/短融压舱石 (v4.7/v4.8 6-ETF 防御架构)
+            # 区分国债与货币/短融资产 (v4.7/v4.8 6-ETF 防御结构)
             cash_ids = [j for j in rest_idx if any(k in _etf_names[j] for k in ('货基', '货币', '短融'))]
             bond_ids = [j for j in rest_idx if j not in cash_ids]
             if cash_ids and bond_ids:

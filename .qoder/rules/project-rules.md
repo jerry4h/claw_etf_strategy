@@ -12,7 +12,7 @@
 
 3. **红利低波(512890)数据拼接感知**：日频 OHLC/amount 仅 2019-01-18 起可用，之前由 H20269 指数反推仅有周频 close。任何新因子的数据聚合必须处理此分界（pre-2019 段设为 NaN 或退化值），且聚合后 weekly close 必须与生产 NAV（`data/all_etfs_nav_latest.csv`）逐行一致（容差 ≤0.001）。参考 `docs/etf_data_build.md` §4。
 
-4. **tushare 无 ETF 周频接口**：`fund_weekly` 不存在、`pro.weekly` 仅股票、`pro_bar(asset='FD', freq='W')` 仅日频——周频数据维持从日频手算聚合（周五锚点、H/L 周内极值、amount 周内累计）。日频是万能底仓（哨兵溢价、PVD amount、周内极值均依赖）。
+4. **tushare 无 ETF 周频接口**：`fund_weekly` 不存在、`pro.weekly` 仅股票、`pro_bar(asset='FD', freq='W')` 仅日频——周频数据维持从日频手算聚合（周五锚点、H/L 周内极值、amount 周内累计）。日频是统一基础数据（溢价检查、PVD amount、周内极值均依赖）。
 
 5. **数据敏感性分级**：
    - 原始份额/行情数据（`data/national_team/`）不入 git（已 gitignore）
@@ -49,7 +49,7 @@
 
 ## 四、工程准则
 
-15. **数据源三级链容灾**：tushare 主用 → 新浪日K 备选（amount 需 `close×volume` 近似，误差 ±1.3%）→ baostock 补充（原生 amount 但仅 2026+ 历史）→ 腾讯兜底。任何单一源失效时自动降级而非中断。
+15. **数据源三级链容灾**：tushare 主用 → 新浪日K 备选（amount 需 `close×volume` 近似，误差 ±1.3%）→ baostock 补充（原生 amount 但仅 2026+ 历史）→ 腾讯作为最后备选。任何单一源失效时自动降级而非中断。
 
 16. **weekly_refresh 幂等 + 失败零污染**：
     - 重复执行安全（数据已最新则跳过）

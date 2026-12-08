@@ -1,6 +1,6 @@
 # 实验: B2 PVD quantile 门控单点验证
 
-> 2026-08-11 | 基座 v4.5-pvd 生产 config | q_gate=0.5 | bootstrap block=13 n=120 | 脚本 `scripts/_exp_pvd_quantile_gate.py` | 零 src/ 改动
+> 2026-08-11 | 基准配置 v4.5-pvd 生产 config | q_gate=0.5 | bootstrap block=13 n=120 | 脚本 `scripts/_exp_pvd_quantile_gate.py` | 零 src/ 改动
 
 ## 1. 设计
 

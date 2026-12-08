@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 # -*- coding: utf-8 -*-
-"""调仓日溢价哨兵 (任务22; v2 回落防线—任务28) — 只提示、不自动切换。
+"""调仓日溢价检查 (任务22; 溢价回落预警—任务28) — 只提示、不自动切换。
 
 被 scripts/rebalance_live.py --premium-check 惰性导入调用；模块导入期不发起任何网络请求
 (CI 的 --verify 依赖 rebalance_live 导入期零网络)。
@@ -8,11 +8,11 @@
 最新溢价数据源优先级:
   1. tushare fund_daily(最新收盘) + fund_nav(最新单位净值)，token 读项目 .env
      (口径同 scripts/_exp_fetch_premium_data.py: premium = close / unit_nav - 1)
-  2. 公开接口兜底: 日K未复权收盘 (东财→新浪→腾讯三级链, 任务28 实测东财 push2his
+  2. 公开接口备选: 日K未复权收盘 (东财→新浪→腾讯三级源, 任务28 实测东财 push2his
      可能被限流拒连, 新浪/腾讯 close 与 tushare 缓存逐日一致) + 东财 pingzhongdata 单位净值。
   3. 全部失败时返回带 error 标记的结果，绝不抛异常中断调仓主流程。
 
-v2 回落防线 (E4 实证, output/experiments/premium_e4_collapse.md / SOP §6.2):
+溢价回落预警 (E4 实证, output/experiments/premium_e4_collapse.md / SOP §6.2):
   - R1 溢价峰值回撤: p5 (5日平滑溢价) 距 20 日峰值回撤 dd20≥2pp 且 p5>1% → 触发
     (附 X=1.5pp 备选口径); 溢价历史 = 缓存 CSV 打底 + 公开源增量补齐。
   - R2 份额扩张预警: 份额 5 日扩张 ≥5% (缓存打底 + 上交所公开接口增量, 仅沪市);
@@ -52,7 +52,7 @@ NAMES = {TARGET_CODE: '国泰纳指ETF', **{k: v[0] for k, v in CANDIDATES.items
 THRESHOLD_HIGH = 0.025
 THRESHOLD_LOW = 0.015
 
-# E4 回落防线参数 (premium_e4_collapse.md §3 判读2 / SOP §6.2 溢价回落防线)
+# E4 回落预警参数 (premium_e4_collapse.md §3 判读2 / SOP §6.2 溢价回落预警)
 R1_X_MAIN = 0.02      # 主推荐: dd20 ≥ 2pp 触发
 R1_X_ALT = 0.015      # 备选稳健口径 (三标的皆正)
 R1_P5_FLOOR = 0.01    # 且 p5 > 1% 才有防守意义
@@ -96,7 +96,7 @@ def _fetch_tushare_one(pro, code: str) -> dict:
 
 
 def _fetch_em_one(code: str) -> dict:
-    """公开源兜底: 日K未复权收盘 (东财→新浪→腾讯) + pingzhongdata 最新单位净值。"""
+    """公开备选源: 日K未复权收盘 (东财→新浪→腾讯) + pingzhongdata 最新单位净值。"""
     closes, src = _fetch_close_hist(code, days=30)
     if not closes:
         raise RuntimeError(f'公开源收盘全部失败: {code}')
@@ -135,7 +135,7 @@ def fetch_premiums(codes=None) -> dict:
             try:
                 rec = _fetch_tushare_one(pro, code)
             except Exception:
-                rec = None  # token失效/无权限/无数据 → 该代码走东财兜底
+                rec = None  # token失效/无权限/无数据 → 该代码回退东财公开源
         if rec is None:
             try:
                 rec = _fetch_em_one(code)
@@ -148,12 +148,12 @@ def fetch_premiums(codes=None) -> dict:
 def advise(premiums: dict, threshold_high: float = THRESHOLD_HIGH,
            threshold_low: float = THRESHOLD_LOW) -> str:
     """基于溢价结果生成建议文本 (只提示, 不自动切换)。"""
-    lines = [f"-- 溢价哨兵 (阈值 {threshold_low*100:.1f}%/{threshold_high*100:.1f}%, 仅提示不自动切换) --"]
+    lines = [f"-- 溢价检查 (阈值 {threshold_low*100:.1f}%/{threshold_high*100:.1f}%, 仅提示不自动切换) --"]
     tgt = premiums.get(TARGET_CODE) or {}
     p = tgt.get('premium')
     if p is None:
         lines.append(f"  ⚠️ 降级: 无法获取 {TARGET_CODE} 溢价 ({tgt.get('error', '无数据')}), "
-                     f"跳过哨兵判定, 不影响调仓建议")
+                     f"跳过溢价判定, 不影响调仓建议")
         return '\n'.join(lines)
     lines.append(f"  {TARGET_CODE}({NAMES[TARGET_CODE]}) 溢价 {p*100:.2f}%  "
                  f"[close={tgt.get('close')} nav={tgt.get('unit_nav')} "
@@ -166,7 +166,7 @@ def advise(premiums: dict, threshold_high: float = THRESHOLD_HIGH,
                      f"新增应走场外联接申购 (E3 纪律: 溢价>1.5% 新增走场外, SOP §3), "
                      f"建议盘中复核实时溢价后再执行")
         return '\n'.join(lines)
-    lines.append(f"  🔴 溢价 ≥ 告警阈值 {threshold_high*100:.1f}% (新增必走场外, 存量关注回落防线, "
+    lines.append(f"  🔴 溢价 ≥ 告警阈值 {threshold_high*100:.1f}% (新增走场外申购, 存量关注回落预警, "
                  f"SOP §3/§6.2), 候选对比:")
     lines.append(f"    {'代码':<8s} {'名称':<12s} {'标的':<4s} {'溢价':>8s}")
     valid = []
@@ -197,7 +197,7 @@ def advise(premiums: dict, threshold_high: float = THRESHOLD_HIGH,
 
 
 # ==================================================================
-# v2 回落防线 (任务28): R1 溢价峰值回撤 + R2 份额扩张预警
+# 溢价回落预警 (任务28): R1 溢价峰值回撤 + R2 份额扩张预警
 # 口径与 scripts/_exp_premium_e4.py 一致: p5 = 溢价 5 日均值 (min_periods=3),
 # dd20 = p5 近 20 日(含当日)峰值 − 当日 p5。历史数据 = 缓存 CSV 打底 + 公开源增量。
 # ==================================================================
@@ -448,8 +448,8 @@ def collapse_check(code: str = TARGET_CODE, online: bool = True) -> dict:
 
 
 def collapse_advise(chk: dict) -> str:
-    """回落防线判定 → 提示文本 (只提示, 不自动切换; 纯函数供离线测试)。"""
-    lines = ['-- 溢价回落防线 (E4/SOP §6.2: R1 峰值回撤 + R2 份额预警; 仅提示不自动切换) --']
+    """回落预警判定 → 提示文本 (只提示, 不自动切换; 纯函数供离线测试)。"""
+    lines = ['-- 溢价回落预警 (E4/SOP §6.2: R1 峰值回撤 + R2 份额预警; 仅提示不自动切换) --']
     if not chk.get('ok'):
         lines.append(f"  ⚠️ R1 降级: {chk.get('msg', '无数据')} — 请按 SOP §6.2 人工核查溢价回撤, "
                      f"不影响调仓建议")
@@ -458,8 +458,8 @@ def collapse_advise(chk: dict) -> str:
         lines.append(f"  p5={chk['p5']*100:.2f}%  20日峰值p5={chk['p5_peak20']*100:.2f}% "
                      f"({chk['p5_peak20_date']})  dd20={chk['dd20']*100:.2f}pp")
         if chk['r1_main']:
-            lines.append(f"  🔴 R1 触发 (dd20≥2.0pp 且 p5>1%): 按 SOP §6.2 回落防线执行 — "
-                         f"存量纳指腿转零/低溢价通道, 周频调仓日执行勿盘中抢跑")
+            lines.append(f"  🔴 R1 触发 (dd20≥2.0pp 且 p5>1%): 按 SOP §6.2 回落预警执行 — "
+                         f"存量纳指仓位转用零或低溢价方式, 周频调仓日执行勿盘中抢跑")
         elif chk['p5'] <= R1_P5_FLOOR:
             lines.append(f"  ✅ R1 不适用: p5≤1% (已低溢价, 无防守必要)")
         else:
@@ -481,15 +481,15 @@ def collapse_advise(chk: dict) -> str:
 
 
 def collapse_report(code: str = TARGET_CODE, online: bool = True) -> str:
-    """一键入口: 取数+判定+文本; 任何异常只降级不上抛 (调仓主流程铁律)。"""
+    """一键入口: 取数+判定+文本; 任何异常只降级不上抛 (调仓主流程基本原则)。"""
     try:
         return collapse_advise(collapse_check(code, online=online))
-    except Exception as e:  # 双重兜底
-        return f"  ⚠️ 溢价回落防线降级: {str(e)[:80]}, 不影响调仓建议"
+    except Exception as e:  # 异常保护
+        return f"  ⚠️ 溢价回落预警降级: {str(e)[:80]}, 不影响调仓建议"
 
 
 if __name__ == '__main__':
-    # 手工诊断入口 (仅直接运行时联网); --collapse-check 只跑回落防线
+    # 手工诊断入口 (仅直接运行时联网); --collapse-check 只跑回落预警
     import sys as _sys
     if '--collapse-check' in _sys.argv:
         print(collapse_report())

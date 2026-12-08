@@ -54,7 +54,7 @@ for vals in combos:
                 'ann': m['annual_return'], 'dd': m['max_drawdown'],
                 'n': len(res.nav_series)}
 
-# 兜底：若全部 DD>=0.15，取最高 Sharpe
+# 回退策略：若全部 DD>=0.15，取最高 Sharpe
 if best is None:
     for vals in combos:
         kw = dict(zip(keys, vals))

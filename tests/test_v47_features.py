@@ -44,7 +44,7 @@ def test_pvd_offensive_score_23_mode_runs():
 
 
 def test_v47_6etf_cash_and_bond_stress_router():
-    """验证 6-ETF 货基压舱石 + 债熊防御路由器 + 5-ETF 合成补齐零报错且权重合一。"""
+    """验证 6-ETF 货币ETF资产 + 国债走弱防御切换 + 5-ETF 合成补齐零报错且权重合一。"""
     from pathlib import Path
     import copy
     from src.strategy import load_config
@@ -63,13 +63,13 @@ def test_v47_6etf_cash_and_bond_stress_router():
     assert res_real.metrics["sharpe_ratio"] > 1.0
     assert "货基ETF" in res_real.nav_series.columns or len(res_real.weekly_records) > 600
 
-    # (2) 5-ETF 数据自动合成货基列 (供 adversarial_robustness / oos_validation 无缝调用)
+    # (2) 5-ETF 数据自动合成货基列 (供 adversarial_robustness / oos_validation 直接兼容调用)
     res_syn = run_backtest(c6, data_path="data/all_etfs_nav_latest.csv")
     assert res_syn.metrics["sharpe_ratio"] > 1.0
 
 
 def test_v47_5etf_bond_stress_and_qdii_premium():
-    """验证 5-ETF 债熊路由 + 513100 QDII 溢价路由严格因果且正常运行。"""
+    """验证 5-ETF 国债走弱切换 + 513100 QDII 溢价减仓严格因果且正常运行。"""
     from pathlib import Path
     import copy
     from src.strategy import load_config

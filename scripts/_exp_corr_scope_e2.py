@@ -22,7 +22,7 @@
     已在报告中标注。
 
 实现
-    inspect 源码手术 (同 _exp_directed_boost_study.py:154-201): 只把 boost 调用
+    inspect 运行时替换 (同 _exp_directed_boost_study.py:154-201): 只把 boost 调用
     传入的 off_idx 换成 selected_off 过滤后的集合, 其余逐字符同 src/backtest.py。
     零 src/ 改动。可行性: selected_off 在 backtest.py:390-399 先定稿, boost 在
     L420-427 才调用, 无循环依赖; len<2 时引擎返回 (0,0) 自动安全退化。
@@ -91,7 +91,7 @@ SCENARIOS = {
 }
 
 # ======================================================================
-# 源码手术
+# 运行时替换
 # ======================================================================
 _ANCHOR = """            crisis_boost, _corr_level = compute_crisis_boost_directed(
                 w_rets, i, off_idx, config)"""
@@ -217,9 +217,9 @@ def main():
     t0 = time.time()
     OUT_DIR.mkdir(parents=True, exist_ok=True)
     cfg_c = load_config(CFG_PATH)
-    print(f"[setup] 基座 {CFG_PATH.name}  pvd={cfg_c.pvd_enabled}  "
+    print(f"[setup] 基准配置 {CFG_PATH.name}  pvd={cfg_c.pvd_enabled}  "
           f"directed_boost={cfg_c.directed_boost_enabled}")
-    assert cfg_c.directed_boost_enabled, "基座必须启用 directed_boost (v4.6)"
+    assert cfg_c.directed_boost_enabled, "基准配置必须启用 directed_boost (v4.6)"
 
     # ---------- realized: 基线 C ----------
     print("[realized] C 基线 (全池口径) ...")
@@ -375,7 +375,7 @@ def main():
                      for k, v in variants.items()},
         "adversarial": adv_res,
         "adversarial_note": ("合成 NAV 无 amount 数据, 三组统一在 PVD 关闭副本上跑 "
-                             "(沿用 _exp_directed_boost_study 先例); realized 臂用完整 v4.6。"),
+                             "(沿用 _exp_directed_boost_study 先例); 实盘对照方案用完整 v4.6。"),
         "runtime_min": round((time.time() - t0) / 60, 1),
     }
     recompute_gates(res)
@@ -515,7 +515,7 @@ def render(res):
           "## 裁决", "", f"**{res['verdict']['decision']}** — {res['verdict']['case']}", "",
           res["verdict"]["conclusion"], "",
           "## 方法说明", "",
-          "- 源码手术只替换 boost 调用传入的资产索引集合, 其余逐字符同 src/backtest.py; 零 src/ 改动",
+          "- 运行时替换只替换 boost 调用传入的资产索引集合, 其余逐字符同 src/backtest.py; 零 src/ 改动",
           "- 无前视: corr 窗口仍为 [i-window, i) 已完成收益; selected_off 是第 i 周决策时刻已定量",
           "- bootstrap 重采样输入周频净值并重跑回测, 基线与变体共用同一路径(配对)",
           f"- 运行耗时 {res['runtime_min']:.1f} 分钟", ""]

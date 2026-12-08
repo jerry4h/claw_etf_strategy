@@ -137,7 +137,7 @@ v4.4 — Layer 3.5 触发率 / Sharpe 中位:
 | v4.4 策略 | 259 | +13.95% | 7.76% | +13.76% | 7.46% |
 | 等权 | 259 | +14.39% | 9.79% | +9.51% | 10.19% |
 
-## 3. 候选机制粗测 (基座 v4.3, monkeypatch Layer 3.5, 7 seeds)
+## 3. 候选机制粗测 (基准配置 v4.3, monkeypatch Layer 3.5, 7 seeds)
 
 基线 v4.3 realized: Sharpe 1.488 / MaxDD 5.84% / 年化 14.52%; 真实历史 Layer 3.5 触发率 5.7% (classic)。
 

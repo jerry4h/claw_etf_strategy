@@ -11,9 +11,9 @@
     中证500 未持有; 实际持仓对 纳指~黄金 = 0.437 < 阈值 0.45。
 
 对计划的一处数学更正
-    计划原设三臂 (corr_pool / corr_held / corr_max=两者取大)。因持仓对必为全池
-    对的子集, corr_held <= corr_pool 恒成立, 故 corr_max ≡ corr_pool, 第三臂
-    无信息量。改为两臂对比 + 增量回归检验。
+    计划原设三个方案 (corr_pool / corr_held / corr_max=两者取大)。因持仓对必为全池
+    对的子集, corr_held <= corr_pool 恒成立, 故 corr_max ≡ corr_pool, 第三个方案
+    无信息量。改为两种方案对比 + 增量回归检验。
 
 方法论偏离说明
     这是时序风险指标而非横截面选股因子, 故不用横截面 rank_IC, 改用时序 Spearman
@@ -305,8 +305,8 @@ def main():
     m, b2 = result["meta"], result["b2_scope_divergence"]
     L = ["# Layer 3.5 相关性口径 E1: 全池 vs 实际持仓对\n",
          f"样本 {m['weeks']} 周 ({m['period']}), 前瞻 {FWD} 周, Newey-West 滞后 {NW_LAG}\n",
-         f"> 计划更正: corr_held <= corr_pool 恒成立 (持仓对是全池对的子集), 故原计划第三臂",
-         f"> corr_max=两者取大 与 corr_pool 数学等价, 已删除, 改为两臂 + 增量回归检验。\n",
+         f"> 计划更正: corr_held <= corr_pool 恒成立 (持仓对是全池对的子集), 故原计划第三个方案",
+         f"> corr_max=两者取大 与 corr_pool 数学等价, 已删除, 改为两种方案 + 增量回归检验。\n",
          f"> 口径自证: 本脚本 pool corr 与 engine_core 逐周一致 (max_dev={m['pool_corr_selfcheck_max_dev']:.1e})\n",
          "## B2 口径分歧规模\n",
          f"- 全池口径触发 (corr>{thr}): {b2['pool_fire_weeks']} 周 ({b2['pool_fire_pct']:.1f}%)",

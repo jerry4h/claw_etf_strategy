@@ -1,8 +1,8 @@
 # -*- coding: utf-8 -*-
-"""任务22 — 调仓日溢价哨兵 (scripts/premium_sentinel.py) 单元测试 (任务28 扩充 v2 回落防线)。
+"""任务22 — 调仓日溢价检查 (scripts/premium_sentinel.py) 单元测试 (任务28 扩充 溢价回落预警)。
 
 全部不联网：advise/collapse_metrics/share_metrics 只吃构造数据；降级路径通过
-monkeypatch 内部函数模拟。另含 rebalance_live 默认行为与哨兵
+monkeypatch 内部函数模拟。另含 rebalance_live 默认行为与溢价检查
 无关的冒烟测试 (import 层面验证, CI --verify 依赖导入期零网络)。
 """
 import importlib.util
@@ -169,7 +169,7 @@ def test_constants_and_default_thresholds():
     # low=1.5% 对齐 E3 纪律"溢价>1.5% 新增走场外" (任务28 修订), high=2.5% 告警
     assert ps.THRESHOLD_HIGH == pytest.approx(0.025)
     assert ps.THRESHOLD_LOW == pytest.approx(0.015)
-    # E4 回落防线参数 (SOP §6.2)
+    # E4 回落预警参数 (SOP §6.2)
     assert ps.R1_X_MAIN == pytest.approx(0.02)
     assert ps.R1_X_ALT == pytest.approx(0.015)
     assert ps.R1_P5_FLOOR == pytest.approx(0.01)
@@ -180,13 +180,13 @@ def test_constants_and_default_thresholds():
 
 
 # ------------------------------------------------------------------
-# 冒烟: rebalance_live 默认行为与哨兵无关
+# 冒烟: rebalance_live 默认行为与溢价检查无关
 # ------------------------------------------------------------------
 
 def test_rebalance_live_import_has_no_sentinel_dependency():
-    """rebalance_live 模块导入期不得引用哨兵/发网络请求 (CI --verify 依赖)。"""
+    """rebalance_live 模块导入期不得引用溢价检查/发网络请求 (CI --verify 依赖)。"""
     rl = _load("rebalance_live")
-    # 导入成功且模块级零哨兵引用 (惰性导入在 main() 的 --premium-check 分支内)
+    # 导入成功且模块级不引用溢价检查模块 (惰性导入在 main() 的 --premium-check 分支内)
     assert not hasattr(rl, "premium_sentinel")
     assert not hasattr(rl, "fetch_premiums") and not hasattr(rl, "advise")
     # 网络库未因导入被拉进来
@@ -202,7 +202,7 @@ def test_rebalance_live_import_has_no_sentinel_dependency():
 
 
 # ------------------------------------------------------------------
-# v2 回落防线 (任务28): collapse_metrics — p5/dd20 计算与 R1 判定
+# 溢价回落预警 (任务28): collapse_metrics — p5/dd20 计算与 R1 判定
 # ------------------------------------------------------------------
 
 def _prow(vals):
@@ -255,7 +255,7 @@ def test_collapse_metrics_insufficient_history():
 
 
 # ------------------------------------------------------------------
-# v2 回落防线: share_metrics — R2 份额扩张
+# 溢价回落预警: share_metrics — R2 份额扩张
 # ------------------------------------------------------------------
 
 def test_share_metrics_r2_trigger():
@@ -278,7 +278,7 @@ def test_share_metrics_insufficient_history():
 
 
 # ------------------------------------------------------------------
-# v2 回落防线: 降级路径与文本 (全离线)
+# 溢价回落预警: 降级路径与文本 (全离线)
 # ------------------------------------------------------------------
 
 def test_collapse_check_offline_no_cache_degrades(monkeypatch):

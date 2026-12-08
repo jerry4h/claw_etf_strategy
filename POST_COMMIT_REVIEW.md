@@ -65,13 +65,13 @@
 ### M2. 严格模式 `_critical` 漏了 `dynamic_margin_sensitivity`
 
 - **位置**：`src/strategy.py` `load_config` 的 `_critical` 字典（约 300 行）。
-- **问题**：`dynamic_margin_sensitivity` 用 `.get('dynamic_margin_sensitivity', 0.0)` 兜底
+- **问题**：`dynamic_margin_sensitivity` 用 `.get('dynamic_margin_sensitivity', 0.0)` 默认回退
   （dataclass 默认是 `1.0`），但**不在 `_critical` 校验列表**里。若 YAML 删掉该 key，
   会**静默变成 0.0 → 关掉动态 margin**，而 strict-mode 不报错。
   当前 YAML 有该 key（=1.0），且 `test_yaml_populates_all_known_fields` 断言 `==1.0` 能抓到，
-  但那是测试兜底，**load_config 自身的严格模式未覆盖它**，与 P1 #7「杜绝静默回退」的初衷不符。
+  但那是测试默认值，**load_config 自身的严格模式未覆盖它**，与 P1 #7「杜绝静默回退」的初衷不符。
 - **修复**：把 `'selection': ['top_n', 'score_margin', 'dynamic_margin_sensitivity']` 加入 `_critical`，
-  兜底值从 `0.0` 改为 `1.0`（与 dataclass 默认一致）。
+  默认值从 `0.0` 改为 `1.0`（与 dataclass 默认一致）。
 
 ---
 
@@ -141,7 +141,7 @@
 |---|---|---|---|
 | High | H1 L3 消融写法 + 结论更正 | kimi `run_ablation` 改 `step_low=+∞`（防御恒等于 base） | 实测 L3 贡献 +0.140（旧 +0.595 为钉死 max_def 的错误基线） |
 | Medium | M1 vol_ddof/hedge 接线 | vol_ddof 沿完整因子链接线（backtest stateful + factors.calculate_volatility + engine_core.compute_inv_vol_weights）；hedge 在周收益前注入 | ddof=0 vs 1 → Sharpe 1.6096 vs 1.6156（活字段）；hedge=0.002 → 年化 −2.59% |
-| Medium | M2 dynamic_margin_sensitivity 入 _critical | `_critical['selection']` 加该键，兜底 0.0→1.0 | 缺键时 load_config 抛 ValueError |
+| Medium | M2 dynamic_margin_sensitivity 入 _critical | `_critical['selection']` 加该键，默认值 0.0→1.0 | 缺键时 load_config 抛 ValueError |
 | Low | L1 DSR n=n_obs | `n = max(int(n_obs), 1)` | DSR(1.61,N=243,n=665)=1.0（口径标准） |
 | Low | L2(a) 删未用 euler 死代码 | 删除 `euler` 行 | grep 确认无残留 |
 | Low | L2(b) MC 扰动扩至 11 维 | active_params 补 score_margin/rebalance_threshold/max_single_alloc/dynamic_margin_sensitivity | effective_dims=11 |

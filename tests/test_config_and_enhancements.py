@@ -224,7 +224,7 @@ class TestFieldCompleteness:
             'directed_boost_enabled', 'directed_boost_threshold', 'directed_boost_slope',
             'directed_boost_corr_split',
             'pe_defense_enabled', 'pe_defense_pct_threshold', 'pe_defense_delta',
-            # v4.7: 多腿波动防御 + 6-ETF 货基/债压路由 + QDII 溢价路由 (v4_1 YAML 无此段 → 默认值)
+            # v4.7: 多资产波动防御 + 6-ETF 货基/债市承压切换 + QDII 溢价减仓 (v4_1 YAML 无此段 → 默认值)
             'vol_taper_lag_fix', 'pvd_gate_mode', 'vol_defense_mode',
             'portfolio_target_vol', 'vol_blend_alpha', 'track_weight_drift',
             'cash_etf_enabled', 'cash_base_ratio', 'cash_synthetic_annual_rate',

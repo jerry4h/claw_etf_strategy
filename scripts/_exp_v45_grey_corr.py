@@ -420,7 +420,7 @@ MECHS = {
 def run_mechanisms(mu, A, R, nu, gp, T, real_dates, first_nav, cfg43,
                    surface, w_rets_real):
     """每个机制: realized 回测 + 盲区最差 4 格 + 0.85 显性危机参照格, 7 seeds。
-    基座配置 v4.3 (机制整体替换 Layer 3.5, ewma 开关不参与)。"""
+    基准配置 v4.3 (机制整体替换 Layer 3.5, ewma 开关不参与)。"""
     grey_cells = sorted(
         [k for k in surface if float_or_none(k.split("|")[0]) in GREY_RHOS],
         key=lambda k: -surface[k]["v43_maxdd_med"])
@@ -625,7 +625,7 @@ def render_md(res):
                  f"{a['other']['ann_vol']:.2%} |")
 
     # ---- Part 3 机制 ----
-    L.append("\n## 3. 候选机制粗测 (基座 v4.3, monkeypatch Layer 3.5, 7 seeds)\n")
+    L.append("\n## 3. 候选机制粗测 (基准配置 v4.3, monkeypatch Layer 3.5, 7 seeds)\n")
     r43 = hist["realized"]["v43"]
     L.append(f"基线 v4.3 realized: Sharpe {r43['sharpe_ratio']:.3f} / "
              f"MaxDD {r43['max_drawdown']:.2%} / 年化 {r43['annual_return']:.2%}; "

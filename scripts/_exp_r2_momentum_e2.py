@@ -11,7 +11,7 @@ E2 口径 (计划锁定):
     与 mom6 (6周收益) 同量纲, R² 保留趋势质量加权
   - 变体: R2U-OLS (无权重) / R2U-WLS (线性递增权, 社区原版加权)
 
-实现: monkeypatch sbt.compute_all_factors (替换 momentum 输出), 基座 v4.5-pvd,
+实现: monkeypatch sbt.compute_all_factors (替换 momentum 输出), 基准配置 v4.5-pvd,
 零 src/ 改动。注意: momentum 替换会连带影响 PVD 的 top-2 gap 激活条件
 (结构性耦合, 属替换语义的一部分)。
 
@@ -188,7 +188,7 @@ def main():
 def render_md(res):
     L = []
     L.append("# 实验: R²动量→E2 替换变体 (v4.6 候选门禁)\n")
-    L.append(f"> {pd.Timestamp.today().date()} | 基座 v4.5-pvd | window={res['window']} 周, "
+    L.append(f"> {pd.Timestamp.today().date()} | 基准配置 v4.5-pvd | window={res['window']} 周, "
              f"单位匹配 (exp(slope×{res['week_factor']:.0f})−1)×R² | "
              f"bootstrap block=13 n={BOOT_N} | 零 src/ 改动\n")
     L.append("替换语义: momentum 因子整体替换 (非叠加); PVD 的 top-2 gap 激活条件随 "

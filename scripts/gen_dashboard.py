@@ -455,7 +455,7 @@ def _build_data(cfg):
         start = start_fn()
         seg = nav[nav.index >= start]
         if len(seg) > 0:
-            # YTD 锚定到上一年末收盘（窗口前最后一个净值点），与"年度收益"图
+            # YTD 以上一年末收盘为基准（窗口前最后一个净值点），与"年度收益"图
             # 的当年口径一致——标准 YTD 从上年末算起，含跨年首周收益。其它滚动
             # 窗口沿用窗口内首点为基准。
             if label == "ytd":
@@ -694,7 +694,7 @@ body {font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,'Noto Sans 
 
 <div class="panel" id="div10-panel" style="margin-bottom:16px;">
   <h2 style="display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:8px;">
-    <span>📋 自建红利低波组合 (Div10 v2.2 · 宁缺毋滥/单股≤15%) · 实盘买入清单与操作指南</span>
+    <span>📋 自建红利低波组合 (Div10 v2.2 · 严格筛选/单股≤15%) · 实盘买入清单与操作说明</span>
     <span style="display:inline-flex;align-items:center;gap:6px;text-transform:none;letter-spacing:0;font-size:0.76rem;color:var(--text);">
       总资金(万元):
       <input id="div10-cap-input" type="number" min="10" max="5000" step="10" value="100"
@@ -1009,7 +1009,7 @@ const DATA = __DATA__;
   }
 
 
-  // Div10 v2.2 (宁缺毋滥 · 单股≤15% · 空位停泊短融/货基) 实盘清单与严格封顶计算器
+  // Div10 v2.2 (严格筛选 · 单股≤15% · 剩余预算配置短融/货基) 实盘清单与资金计算器
   const d10Panel = document.getElementById('div10-panel');
   if (d10Panel && div10 && Array.isArray(div10.picks)) {
     const nextHolds = (hl && hl.next_holdings) ? hl.next_holdings : holdings;
@@ -1042,7 +1042,7 @@ const DATA = __DATA__;
       for (let i = 0; i < n; i++) {
         if (lotCosts[i] > 0) lots[i] = Math.floor(perStock / lotCosts[i]);
       }
-      // 兜底：若取整后含费用仍超 equityBudget，从最贵单手逐手减仓至 <= equityBudget
+      // 保底检查：若取整后含费用仍超 equityBudget，从最贵单手逐手减仓至 <= equityBudget
       let tot = calcTotals(lots);
       while (tot.built + tot.totalFee > equityBudget + 1e-6) {
         let dropIdx = -1, maxAmt = -1;
@@ -1094,22 +1094,22 @@ const DATA = __DATA__;
       const sumEl = document.getElementById('div10-summary');
       const guideEl = document.getElementById('div10-guide');
 
-      // 情况 A：本期严格池 0 只（宁缺毋滥全额停泊短融/货基，绝不删除面板！）
+      // 情况 A：本期达标池为 0 只（全部资金配置短融/货基，保留面板显示）
       if (n === 0) {
         sumEl.innerHTML =
-          `基准日 <strong style="color:var(--text)">${asOfFmt}</strong> · 严格达标池 <strong style="color:#fbbf24">0 只</strong>（宁缺毋滥，绝不降标凑数）· `
-          + `按总资金 <strong style="color:var(--accent)">¥${Math.round(totalYuan).toLocaleString()}</strong> 计算：红利低波腿全部预算 `
-          + `<strong style="color:#34d399">¥${Math.round(sleeveYuan).toLocaleString()} (${hlPct.toFixed(1)}%)</strong> 100% 停泊短融/货基 ETF。`;
+          `基准日 <strong style="color:var(--text)">${asOfFmt}</strong> · 达标候选 <strong style="color:#fbbf24">0 只</strong>（不放宽标准凑数）· `
+          + `按总资金 <strong style="color:var(--accent)">¥${Math.round(totalYuan).toLocaleString()}</strong> 计算：红利低波全部预算 `
+          + `<strong style="color:#34d399">¥${Math.round(sleeveYuan).toLocaleString()} (${hlPct.toFixed(1)}%)</strong> 全部配置短融/货基 ETF。`;
         warnEl.innerHTML =
           `<div style="padding:12px 14px;border-radius:8px;background:rgba(56,189,248,0.10);border:1px solid rgba(56,189,248,0.38);color:#7dd3fc;font-size:0.8rem;line-height:1.7;">`
-          + `🛡️ <b>空仓避险生效（V2 宁缺毋滥）</b>：当前市场无同时满足「双正增长 + 高股息 + 低波动 + 无大坑 + 抗PE膨胀」的个股。`
-          + `请勿硬买任何个股，将本腿 <b>¥${Math.round(sleeveYuan).toLocaleString()}</b> 全额买入 <b>短融ETF (511360) / 货基ETF (511880)</b> 吃无风险利息，静待下期半年财报复筛。`
+          + `🛡️ <b>当前无达标个股（空仓观望）</b>：市场暂无同时满足营收净利双正增长、高股息、低波动、低回撤且估值未大幅扩张的个股。`
+          + `建议不勉强买入个股，将这笔 <b>¥${Math.round(sleeveYuan).toLocaleString()}</b> 全部配置 <b>短融ETF (511360) 或货基ETF (511880)</b> 获取货币收益，等待下期半年财报复筛。`
           + `</div>`;
         tblEl.innerHTML = '';
         guideEl.innerHTML =
-          `<strong style="color:var(--text)">🛒 V2 宁缺毋滥规则说明：</strong><br>`
-          + `1. 仅每年 <b>4 月底、10 月底</b> 财报季结束后复筛；严格池为 0 只时 100% 停泊短融/货基，历史上在 2015 股灾前夜曾自动空仓躲过系统性暴跌。<br>`
-          + `2. 单股上限锁死为股票腿的 <b>${(maxSingleFrac*100).toFixed(0)}%</b>（7 只即满配，不足 7 只时空位自动停泊短融/货基）。`;
+          `<strong style="color:var(--text)">🛒 选股与仓位说明：</strong><br>`
+          + `1. 仅每年 <b>4 月底、10 月底</b> 财报季结束后复筛；达标池为 0 只时全部配置短融或货基，历史上在 2015 年大跌前曾自动空仓避险。<br>`
+          + `2. 单股权重上限为红利组合的 <b>${(maxSingleFrac*100).toFixed(0)}%</b>（7 只即可满配，不足 7 只时剩余资金自动配置短融或货基）。`;
         return;
       }
 
@@ -1133,7 +1133,7 @@ const DATA = __DATA__;
           unbought.push(`${pk.name}(1手¥${Math.round(lc).toLocaleString()})`);
           unboughtNeed += lc + estBuyFee(lc);
         } else if (perStock > 0 && amt > perStock * 1.45) {
-          skewed.push(`${pk.name}(占股票腿${legW.toFixed(1)}%)`);
+          skewed.push(`${pk.name}(占红利组合${legW.toFixed(1)}%)`);
         }
         const isHold = pk.action && pk.action.indexOf('保留') >= 0;
         const isMacroZero = hlPct < 0.05;
@@ -1174,7 +1174,7 @@ const DATA = __DATA__;
       sumEl.innerHTML =
         `基准日 <strong style="color:var(--text)">${asOfFmt}</strong> · 严格入选 <strong style="color:#34d399">${n} 只</strong>（单股上限 ≤${(maxSingleFrac*100).toFixed(0)}%，总资金 ≤${(hlPct*maxSingleFrac).toFixed(1)}%）· `
         + `按总资金 <strong style="color:var(--accent)">¥${Math.round(totalYuan).toLocaleString()}</strong>：`
-        + `本腿总预算 <strong style="color:var(--text)">¥${Math.round(sleeveYuan).toLocaleString()}</strong>，`
+        + `红利组合预算 <strong style="color:var(--text)">¥${Math.round(sleeveYuan).toLocaleString()}</strong>，`
         + `股票整手建仓 <strong style="color:#34d399">¥${Math.round(built).toLocaleString()}</strong> + 预估买入费 <strong style="color:var(--muted)">¥${Math.round(totalFee).toLocaleString()}</strong>`
         + ` = <strong style="color:var(--text)">¥${Math.round(totalNeed).toLocaleString()}</strong>（${remHtml}）${parkHtml}。`;
 
@@ -1187,22 +1187,22 @@ const DATA = __DATA__;
       if (hlPct < 0.05) {
         warnParts.push(
           `<div style="padding:10px 12px;border-radius:8px;background:rgba(251,191,36,0.10);border:1px solid rgba(251,191,36,0.38);color:#fde68a;font-size:0.76rem;line-height:1.65;margin-bottom:8px;">`
-          + `🛡️ <b>宏观风控 0% 清仓档位生效</b>：当前上方红利低波目标仓位为 0%，请清空个股腿并将资金停泊至国债/短融 ETF，下表仅作最新达标观察池参考。`
+          + `🛡️ <b>当前宏观仓位为 0%（清仓档）</b>：上方红利低波目标仓位为 0%，请清仓红利个股并将资金转入国债或短融 ETF，下表仅作当前达标观察池参考。`
           + `</div>`
         );
       }
       if (parkCash > 1) {
         warnParts.push(
           `<div style="padding:10px 12px;border-radius:8px;background:rgba(56,189,248,0.10);border:1px solid rgba(56,189,248,0.38);color:#7dd3fc;font-size:0.76rem;line-height:1.65;margin-bottom:8px;">`
-          + `🛡️ <b>V2 宁缺毋滥空位停泊生效</b>：本期仅 <b>${n} 只</b> 严格达标，按单股上限 ${(maxSingleFrac*100).toFixed(0)}% 仅配置股票预算 <b>¥${Math.round(equityBudget).toLocaleString()}</b>，`
-          + `余下 <b>¥${Math.round(parkCash).toLocaleString()}</b> 请直接停泊 <b>短融ETF (511360) / 货基ETF (511880)</b>，绝不超配单股或凑买次优股。`
+          + `🛡️ <b>未满配资金自动配置货币类 ETF</b>：本期仅 <b>${n} 只</b> 达标，按单股上限 ${(maxSingleFrac*100).toFixed(0)}% 配置股票预算 <b>¥${Math.round(equityBudget).toLocaleString()}</b>，`
+          + `余下 <b>¥${Math.round(parkCash).toLocaleString()}</b> 建议直接配置 <b>短融ETF (511360) 或货基ETF (511880)</b>，不超配单股，也不降标准凑数。`
           + `</div>`
         );
       }
       if (unbought.length > 0) {
         warnParts.push(
           `<div style="padding:10px 12px;border-radius:8px;background:rgba(248,113,113,0.10);border:1px solid rgba(248,113,113,0.38);color:#fca5a5;font-size:0.76rem;line-height:1.65;">`
-          + `⚠️ <b>小资金缺口提示（已按预算+单股${(maxSingleFrac*100).toFixed(0)}%上限硬封顶，零超支）</b>：当前仍有 <b>${unbought.length} 只</b> 无法买入（${unbought.join('、')}），`
+          + `⚠️ <b>资金不足提示（已按预算和单股${(maxSingleFrac*100).toFixed(0)}%上限控制，不会超支）</b>：当前仍有 <b>${unbought.length} 只</b> 无法买够 1 手（${unbought.join('、')}），`
           + `补齐未买标的至少还差 <b>¥${Math.ceil(addUnboughtGap).toLocaleString()}</b>（含预估费）；`
           + `如需均衡买齐全部 ${n} 股，建议总资金 ≥ <b>${balTotalWan} 万元</b>（均衡缺口 <b>¥${Math.ceil(balGap).toLocaleString()}</b>），否则小资金可直接买场内红利低波 ETF（512890）。`
           + `</div>`
@@ -1210,7 +1210,7 @@ const DATA = __DATA__;
       } else if (skewed.length > 0) {
         warnParts.push(
           `<div style="padding:10px 12px;border-radius:8px;background:rgba(251,146,60,0.10);border:1px solid rgba(251,146,60,0.38);color:#fdba74;font-size:0.76rem;line-height:1.65;">`
-          + `⚠️ <b>整手偏离提醒（零超支）</b>：${skewed.join('、')} 受单手门槛影响略偏离等权；建议总资金 ≥ <b>${balTotalWan} 万元</b> 可实现更均衡配比。`
+          + `⚠️ <b>整手偏离提醒（不超支）</b>：${skewed.join('、')} 受整手金额限制略偏离等权；建议总资金 ≥ <b>${balTotalWan} 万元</b> 以获得更均衡配比。`
           + `</div>`
         );
       }
@@ -1225,11 +1225,11 @@ const DATA = __DATA__;
 
       const perStockTotPct = (hlPct * Math.min(maxSingleFrac, 1.0 / n)).toFixed(1);
       guideEl.innerHTML =
-        `<strong style="color:var(--text)">🛒 怎么买 & 什么时候调（Div10 v2.2 宁缺毋滥极简规则）：</strong><br>`
+        `<strong style="color:var(--text)">🛒 买入与调仓说明（Div10 v2.2）：</strong><br>`
         + `1. <b>其余 5 只买场内 ETF</b>：纳指ETF (<code>513100</code>，交易前核对实时溢价)、中证500ETF (<code>510500</code>)、黄金ETF (<code>518880</code>)、国债ETF (<code>511010</code>)、货基/短融ETF (<code>511880</code> / <code>511360</code>) 按上方百分比买入。<br>`
-        + `2. <b>红利低波腿买这 ${n} 只股票（宁缺毋滥）</b>：单股严格封顶股票腿 <b>${(maxSingleFrac*100).toFixed(0)}%</b>（当前每只约占总资金 <b>${perStockTotPct}%</b>）；若未来某期严格达标股不足 7 只，空位资金直接买 <code>511360/511880</code> 停泊，绝不降低标准凑数。<br>`
+        + `2. <b>红利低波仓位买这 ${n} 只股票</b>：单股不超过红利组合的 <b>${(maxSingleFrac*100).toFixed(0)}%</b>（当前每只约占总资金 <b>${perStockTotPct}%</b>）；若未来某期达标个股不足 7 只，剩余资金直接买 <code>511360/511880</code>，不放宽标准凑数。<br>`
         + `3. <b>何时换股</b>：仅每年 <b>4 月底、10 月底</b> 财报季结束后复筛换股（一年 2 次），平时锁定名单不追涨杀跌；已有持仓在 Top-20 缓冲内优先保留（减少不必要换手与红利税）。<br>`
-        + `4. <b>何时加减仓</b>：仅当上方宏观三档阶梯（<b>${lvls}</b>，死区 ±${div10.deadband || 11}%，紧急清仓 ≤${div10.emergency_exit || 5}%）发生<b>跳档</b>时（历史年均仅 <b>1.8 次</b>），对持仓股票同比例减半或清仓/买回。<br>`
+        + `4. <b>何时加减仓</b>：仅当上方红利低波仓位档位（<b>${lvls}</b>，缓冲区间 ±${div10.deadband || 11}%，≤${div10.emergency_exit || 5}% 直接清仓）发生<b>切档</b>时（历史年均约 <b>1.8 次</b>），对持仓股票等比例减半、清仓或买回。<br>`
         + `5. <b>红利税优化</b>：A 股分红后持股 ≤1 月卖补税 20%、1 月~1 年卖补税 10%、满 1 年免税（FIFO）。触发 32%→16% 减半时，<b>优先卖出「持股已满 1 年」或「当年尚未除权」的个股</b>；单次最坏按 10% 计税约 ¥660（占 100 万仅 0.066%），远低于 ETF 每年固定 0.60% 管理托管费（¥1,920/年）。`;
     };
     capInput.addEventListener('input', renderDiv10);
@@ -1295,7 +1295,7 @@ const DATA = __DATA__;
     ntHtml += '</div>';
 
     // 量价对比图容器（一行最多 2 列）
-    ntHtml += '<div class="panel" style="margin-bottom:16px"><h2>📈 主战场量价对比（2018 年起 · 左轴=规模亿元 · 右轴=净值归一）</h2>';
+    ntHtml += '<div class="panel" style="margin-bottom:16px"><h2>📈 主要宽基量价对比（2018 年起 · 左轴=规模亿元 · 右轴=净值归一）</h2>';
     ntHtml += '<div class="nt-grid" id="ntGridCharts"></div></div>';
 
     // 事件表
@@ -1391,7 +1391,7 @@ def main():
 
     cfg = load_config(PROJ / "config" / "strategy_v4_8.yaml")
     data = _build_data(cfg)
-    data["meta"]["version_note"] = "v4.8 生产版（6-ETF 短融债压路由 + Div10 v2.2 宁缺毋滥≤15% + 513100 T-2 溢价路由）"
+    data["meta"]["version_note"] = "v4.8 生产版（6-ETF 防御切换 + Div10 v2.2 精选红利，单股≤15% + 513100 T-2 溢价减仓）"
 
     out_dir = PROJ / "dashboard"
     out_dir.mkdir(parents=True, exist_ok=True)

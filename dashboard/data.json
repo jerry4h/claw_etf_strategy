@@ -1,13 +1,13 @@
 {
   "meta": {
-    "strategy": "虾池ETF轮动 v4.8 生产版 — 6-ETF 短融债压路由 + Div10 v2.2(宁缺毋滥≤15%) 三档阶梯 + 513100 溢价路由",
+    "strategy": "虾池ETF轮动 v4.8 — 6-ETF 防御切换 + Div10 v2.2 精选红利（单股≤15%）+ 513100 溢价减仓",
     "version": "4.8",
-    "generated_at": "2026-12-08 21:30 (UTC+8)",
+    "generated_at": "2026-12-08 22:03 (UTC+8)",
     "data_range": "2013-08-30 ~ 2026-12-04",
     "data_as_of": "2026-12-04",
     "data_source": "Tushare",
     "weeks": 681,
-    "version_note": "v4.8 生产版（6-ETF 短融债压路由 + Div10 v2.2 宁缺毋滥≤15% + 513100 T-2 溢价路由）"
+    "version_note": "v4.8 生产版（6-ETF 防御切换 + Div10 v2.2 精选红利，单股≤15% + 513100 T-2 溢价减仓）"
   },
   "metrics": {
     "total_return": 436.97,

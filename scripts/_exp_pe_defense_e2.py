@@ -10,7 +10,7 @@
 对齐修复 (C1 发现): PE CSV 周一日期 vs NAV 周五标签, ffill asof 对齐。
 注入位置: Layer3.5/M3 boost 之后、止损之前 (估值是慢变量, 调制基础防御倾向)。
 
-实现: 源码手术 monkeypatch (B1/B2 同款模式), 基座 v4.5-pvd, 零 src/ 改动。
+实现: 运行时 monkeypatch (B1/B2 同款模式), 基准配置 v4.5-pvd, 零 src/ 改动。
 门禁: ΔSharpe ≥ +0.01 AND ΔMaxDD ≤ +0.3pp AND block bootstrap 200 中位不劣。
 
 用法: .venv/bin/python scripts/_exp_pe_defense_e2.py
@@ -175,7 +175,7 @@ def main():
 def render_md(res, n_hi, pe_series):
     L = []
     L.append("# 实验: C1→E2 PE 估值分位防御调制 (v4.6 候选门禁)\n")
-    L.append(f"> {pd.Timestamp.today().date()} | 基座 v4.5-pvd | 形态锁定: "
+    L.append(f"> {pd.Timestamp.today().date()} | 基准配置 v4.5-pvd | 形态锁定: "
              f"pe_pct(t-1)>{res['pe_threshold']} → def_ratio +δ (封顶 max_def) | "
              f"bootstrap block=13 n={BOOT_N} | 零 src/ 改动\n")
     L.append(f"PE 数据: 对齐 {pe_series.notna().sum()} 周, pe>{res['pe_threshold']} "

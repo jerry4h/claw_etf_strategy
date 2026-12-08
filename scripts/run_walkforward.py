@@ -252,7 +252,7 @@ def _select_best_on_train(cfg: StrategyConfig, train_start: str, train_end: str,
 
     严格无泄露：只在 [train_start, train_end] 上回测选参，从不接触测试期。
     DSR(n_trials=网格大小) 对多重检验做矫正，抑制 243 选 1 的选择偏差。
-    兜底：若所有组合都被 DD 约束排除，则退化为无约束取最高 Sharpe。
+    回退策略：若所有组合都被 DD 约束排除，则退化为无约束取最高 Sharpe。
     """
     keys = list(grid)
     combos = list(itertools.product(*[grid[k] for k in keys]))

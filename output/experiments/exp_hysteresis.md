@@ -1,6 +1,6 @@
 # 实验: C2 换手抑制 / 滞回带 (holding-bias) 研究
 
-> 2026-08-11 | 基座 v4.5-pvd | bootstrap block=13 n=120 | 脚本 `scripts/_exp_hysteresis_study.py` | 零 src/ 改动
+> 2026-08-11 | 基准配置 v4.5-pvd | bootstrap block=13 n=120 | 脚本 `scripts/_exp_hysteresis_study.py` | 零 src/ 改动
 
 ## 1. 诊断与设计
 

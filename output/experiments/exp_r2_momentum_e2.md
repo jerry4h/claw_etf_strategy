@@ -1,6 +1,6 @@
 # 实验: R²动量→E2 替换变体 (v4.6 候选门禁)
 
-> 2026-08-11 | 基座 v4.5-pvd | window=6 周, 单位匹配 (exp(slope×6)−1)×R² | bootstrap block=13 n=200 | 零 src/ 改动
+> 2026-08-11 | 基准配置 v4.5-pvd | window=6 周, 单位匹配 (exp(slope×6)−1)×R² | bootstrap block=13 n=200 | 零 src/ 改动
 
 替换语义: momentum 因子整体替换 (非叠加); PVD 的 top-2 gap 激活条件随 momentum 口径联动 (结构性耦合, 属替换语义的一部分)。
 

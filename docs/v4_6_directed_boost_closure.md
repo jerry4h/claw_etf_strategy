@@ -1,4 +1,4 @@
-# v4.6 定向 boost 分级应用闭环文档
+# v4.6 定向 boost 分级应用总结文档
 
 > 任务链：B1 预研（7 变体矩阵）→ E2 补门禁（PE/R²）→ E3 集成 → 完整对抗验证管线 → 生产切换
 > 结论：**GO — v4.6 切换为生产默认**（2026-08-11）。v4.5-pvd 降为前代已验证配置与影子对照。
@@ -16,7 +16,7 @@ bond_bear DGP 下进攻对相关中位 ≈0.40 恰落灰区，降阈值触发后
 ## 2. 预研（B1，`scripts/_exp_directed_boost_study.py`，`output/experiments/exp_directed_boost.md`）
 
 触发器 T0（生产 thr0.60）/ T1（M-C thr0.45 slope0.75）× 应用点 C（现状）/ V1（比例式
-def+=b(1−def)）/ V2（现金缓冲）/ V3（混合分级：corr>0.60 用 C，否则 V1），基座 v4.4：
+def+=b(1−def)）/ V2（现金缓冲）/ V3（混合分级：corr>0.60 用 C，否则 V1），基础版 v4.4：
 
 - REF（T1+C）复现 M-C 失败模式：bond_bear 12.25% 破线 —— 机制诊断成立
 - **T1+V3 唯一全门禁 PASS**：灰区缺口 12.80%→11.82%，bond_bear 10.93% 不破线，

@@ -18,7 +18,7 @@
      block-bootstrap 5%-95% 区间内。
   2. 应用演示: grey_corr_combo 情景下 v4.3 vs v4.5-pvd 联合 DGP 评估,
      与真实数据 block bootstrap 参照对比——检验"公平 DGP 下 PVD 价值是否
-     恢复/保持", 为量因子对抗论证补腿。
+     恢复/保持", 为量因子对抗论证补充验证。
 
 用法: .venv/bin/python scripts/_exp_volume_price_dgp.py
 """

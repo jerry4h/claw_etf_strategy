@@ -1,6 +1,6 @@
 # 实验: B1 定向 boost 预研 (Layer 3.5 应用点重构)
 
-> 2026-08-11 | 基座 strategy_v4_4.yaml | seeds=[11, 22, 33, 44, 55, 66, 77] | 脚本 `scripts/_exp_directed_boost_study.py` | 数据 `output/experiments/exp_directed_boost.json` | 零生产文件改动
+> 2026-08-11 | 基准配置 strategy_v4_4.yaml | seeds=[11, 22, 33, 44, 55, 66, 77] | 脚本 `scripts/_exp_directed_boost_study.py` | 数据 `output/experiments/exp_directed_boost.json` | 零生产文件改动
 
 ## 1. 设计
 
@@ -52,6 +52,6 @@
 - REF (T1+C) 是预期对照: 降阈值 + 现状应用点应在 bond_bear 恶化 (复现 36 格实验的 M-C 失败模式), 实测 bond_bear 12.25% 破线——机制诊断成立: bond_bear 中进攻对相关中位≈0.40 落在灰区, T1 触发后经 C 应用把权重推向下跌中的债券。
 - **V3 混合应用是解的关键**: corr>0.60 显性危机保留 C 满额保护 (corr_regime_shift 7.85% 与基线 7.85% 逐位一致); corr≤0.60 灰区改 V1 定向 (bond_bear 10.93% 不再破线; 灰区缺口 11.82% 收敛回红线内)。纯定向 (T0+V1/V2) 在显性危机情景反而恶化 +1.3pp——削弱应用点本身有代价, 分级应用而非一刀切才是正确形态。
 - V2 现金缓冲的代价: 显性危机 (corr_regime_shift/corr_crisis_combo) 中债券上行时释放权重拿不到防御收益, Sharpe 可能小幅劣化——用灰区/bond_bear 改善交换。
-- 合成 DGP 无 PVD/量维度, 基座用 v4.4 (PVD 关闭) 隔离; 若立项 E3 需在 v4.5-pvd 上复验 realized 与 block bootstrap。
+- 合成 DGP 无 PVD/量维度, 基准配置用 v4.4 (PVD 关闭) 隔离; 若立项 E3 需在 v4.5-pvd 上复验 realized 与 block bootstrap。
 - 前视面核查: V3 的分级判断用 EWMA corr (同触发器口径, [i-window,i) 已完成收益), 未引入新信息面; V1/V2 应用点只消费第 i 周已有决策量。
 - 预研门禁为方向性筛选; 通过后仍需完整管线 (evaluate --corr-scenarios + 三通道 OOS + 联合鲁棒性) 才能进生产。

@@ -467,7 +467,7 @@ def trigger_coverage(flag: pd.Series) -> dict:
 def conditional_dd(res, flag: pd.Series, win: int = 4) -> dict:
     """触发后 win 周内的局部回掤 —— 直接检验"脉冲是否预示风险", 且对局部敏感.
 
-    全样本 MaxDD 被历史单一极值锚死, 无法反映干预在触发处的真实效果。
+    全样本 MaxDD 容易被历史单一极值主导, 无法反映干预在触发处的真实效果。
     """
     nav = res.nav_series["nav"]
     f = flag.reindex(nav.index).fillna(False).astype(bool)

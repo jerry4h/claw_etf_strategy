@@ -12,7 +12,7 @@ vol 项会直接惩罚它 —— 若历史上几乎选不中, 那么 E2 只会�
 三道门禁 (先定后测, 写死为下方常量, 不因结果调整):
   G1 低相关   与中证500 全样本周收益相关 < 0.70 **且** 条件段(高波/下行)相关 < 0.80
   G2 可选中率 用生产 score 回放, 军工进 TOP2 的周占比 >= 10% (分母为军工有效周)
-  G3 独立信息 军工周收益对现有 5 腿多元回归的 idiosyncratic share (1-R^2) >= 30%
+  G3 独立信息 军工周收益对现有 5 只标的多元回归的 idiosyncratic share (1-R^2) >= 30%
 判定: 三项全过 -> 建议进 E2; G1 或 G2 不过 -> NO-GO(不浪费 E2); 其余 -> 条件性。
 
 双口径 (ETF 最早 2016-08 上市, 只有指数能覆盖策略 2013-05 起的全样本):
@@ -59,7 +59,7 @@ from src.strategy import load_config  # noqa: E402
 G1_CORR_MAX_FULL = 0.70      # 与中证500 全样本周收益相关上限
 G1_CORR_MAX_COND = 0.80      # 条件段(高波/下行)相关上限
 G2_TOP2_MIN_PCT = 10.0       # 军工进 TOP2 的周占比下限(%)
-G3_IDIO_MIN_PCT = 30.0       # 对 5 腿回归的 idiosyncratic share 下限(%)
+G3_IDIO_MIN_PCT = 30.0       # 对 5 只标的回归的 idiosyncratic share 下限(%)
 E0_IDX_ETF_CORR_MIN = 0.95   # 指数与 ETF 重叠期周收益相关下限(低于则 ETF 跟踪有问题)
 
 COND_VOL_PCT = 0.75          # 高波段: 中证500 tapered_vol14 的 expanding 分位阈
@@ -290,7 +290,7 @@ def build_conditions(wk_nav: pd.DataFrame, cfg) -> dict:
 
 
 def g1_correlation(wk_rets: pd.DataFrame, js_col: str, conds: dict) -> dict:
-    """军工 vs 现有 5 腿的相关性: 全样本 / 分年 / 滚动 / 条件段。"""
+    """军工 vs 现有 5 只标的的相关性: 全样本 / 分年 / 滚动 / 条件段。"""
     legs = [c for c in wk_rets.columns if c != js_col]
     js = wk_rets[js_col]
     full = {}
@@ -311,7 +311,7 @@ def g1_correlation(wk_rets: pd.DataFrame, js_col: str, conds: dict) -> dict:
         c, n = _corr(js, wk_rets[CSI500], mask)
         cond[tag] = {'corr_csi500': c, 'n': n,
                      'insufficient': bool(n < MIN_COND_WEEKS)}
-        # 同时给出同段内 5 腿全表, 便于看是不是所有 A 股腿一起抬升
+        # 同时给出同段内 5 只标的全表, 便于看是不是所有 A 股标的一起抬升
         cond[tag]['all_legs'] = {leg: _corr(js, wk_rets[leg], mask)[0] for leg in legs}
     calm = ~(conds['high_vol'] | conds['downside'])
     c, n = _corr(js, wk_rets[CSI500], calm)
@@ -351,7 +351,7 @@ def g2_selectability(wk_nav: pd.DataFrame, js_col: str, cfg) -> dict:
     score = cfg.mom_w * mom - cfg.vol_w * vol
     sc_off = score[off]
     valid = sc_off[js_col].notna()
-    # 新增口径: 4 条进攻腿(纳指/中证500/黄金/军工) 里取 TOP2
+    # 新增口径: 4 只进攻标的(纳指/中证500/黄金/军工) 里取 TOP2
     picked, ranks = [], []
     for dt, row in sc_off.iterrows():
         r = row.dropna()
@@ -413,7 +413,7 @@ def g2_selectability(wk_nav: pd.DataFrame, js_col: str, cfg) -> dict:
 # G3: 独立信息 + 分散贡献
 # ============================================================
 def g3_independence(wk_rets: pd.DataFrame, js_col: str, cfg) -> dict:
-    """军工周收益对现有 5 腿的多元回归 + 加入军工后的组合波动变化。"""
+    """军工周收益对现有 5 只标的的多元回归 + 加入军工后的组合波动变化。"""
     legs = [c for c in wk_rets.columns if c != js_col]
     df = wk_rets[[js_col] + legs].dropna()
     y = df[js_col].values
@@ -422,8 +422,8 @@ def g3_independence(wk_rets: pd.DataFrame, js_col: str, cfg) -> dict:
     resid = y - X @ beta
     ss_tot = float(((y - y.mean()) ** 2).sum())
     r2 = 1.0 - float((resid ** 2).sum()) / ss_tot if ss_tot > 0 else np.nan
-    # 组合波动(等权 / inv-vol 两种口径, 5 腿 vs 6 腿):
-    # 同期对比 —— 限定在军工有效期内, 否则 5 腿用了更长样本, 两者不可比
+    # 组合波动(等权 / inv-vol 两种口径, 5 只标的 vs 6 只标的):
+    # 同期对比 —— 限定在军工有效期内, 否则 5 只标的用了更长样本, 两者不可比
     span = wk_rets[[js_col]].dropna().index
     sub_all = wk_rets.loc[span]
     vols = {}
@@ -628,7 +628,7 @@ def render(res: dict) -> str:
         g = res[key]
         A(f"### {tag}")
         A('')
-        A('| 对手腿 | 全样本相关 | n |')
+        A('| 对比标的 | 全样本相关 | n |')
         A('|---|---|---|')
         for leg, v in g['full'].items():
             A(f"| {leg} | **{v['corr']}** | {v['n']} |")
@@ -657,7 +657,7 @@ def render(res: dict) -> str:
     p = g2['params']
     A(f"生产参数(读自 `{CONFIG_PATH}`): score = {p['mom_w']}×mom{p['mom_window']} "
       f"− {p['vol_w']}×tapered_vol{p['vol_taper_window']}(taper={p['vol_taper_len']}), "
-      f"进攻腿 {g2['offensive_legs']} 取 TOP{p['top_n']}")
+      f"进攻标的 {g2['offensive_legs']} 取 TOP{p['top_n']}")
     A('')
     A('| 口径 | 有效周 | 进 TOP2 周数 | 占有效周% | 平均排名 |')
     A('|---|---|---|---|---|')
@@ -666,9 +666,9 @@ def render(res: dict) -> str:
         A(f"| {tag} | {g['n_valid_weeks']} | {g['n_picked']} | **{g['pct_of_valid']}** | "
           f"{g['mean_rank']} |")
     A('')
-    A('各进攻腿平均 tapered vol (年化%, 解释为何被惩罚):')
+    A('各进攻标的平均 tapered vol (年化%, 解释为何被惩罚):')
     A('')
-    A('| 腿 | 平均 tapered vol% |')
+    A('| 标的 | 平均 tapered vol% |')
     A('|---|---|')
     for k, v in sorted(g2['avg_tapered_vol_pct'].items(), key=lambda x: -x[1]):
         A(f"| {k} | {v} |")
@@ -698,11 +698,11 @@ def render(res: dict) -> str:
           f"{g['resid_ann_vol_pct']} | {g['alpha_weekly_pct']} |")
     A('')
     g3 = res['g3_index']
-    A('对 5 腿回归系数(指数口径): ' + ', '.join(f"{k}={v}" for k, v in g3['betas'].items()))
+    A('对 5 只标的回归系数(指数口径): ' + ', '.join(f"{k}={v}" for k, v in g3['betas'].items()))
     A('')
     A(f"组合波动变化({g3['note_same_span']}):")
     A('')
-    A('| 权重口径 | 5 腿波动% | 加军工 6 腿波动% | Δ(pp) |')
+    A('| 权重口径 | 5 只标的波动% | 加军工 6 只标的波动% | Δ(pp) |')
     A('|---|---|---|---|')
     for mode, label in (('eq', '等权'), ('invvol', f'inv-vol{res["cfg_inv_vol_window"]}')):
         v = g3['portfolio_vol'][mode]
@@ -775,7 +775,7 @@ def plot(res: dict, wk: dict) -> None:
     cols = ['#c0392b' if v is not None and v >= G1_CORR_MAX_FULL else '#27ae60' for v in vs]
     ax.barh(ks, vs, color=cols)
     ax.axvline(G1_CORR_MAX_FULL, ls='--', color='k', lw=1)
-    ax.set_title('军工指数 vs 现有 5 腿: 全样本周收益相关')
+    ax.set_title('军工指数 vs 现有 5 只标的: 全样本周收益相关')
     for i, v in enumerate(vs):
         if v is not None:
             ax.text(v, i, f' {v:.2f}', va='center', fontsize=9)
@@ -838,7 +838,7 @@ def build_answers(res: dict) -> list[dict]:
            f"({g1['full'].get('国债ETF', {}).get('corr')})确实低, 但池中中证500 已在承担 A 股 beta, "
            f"新增军工主要是放大 A 股集中度。ETF 口径复核: {g1e['corr_csi500_full']}。")
     a2 = (f"军工年化波动 {ev['ann_vol_js_pct']}% vs 中证500 {ev['ann_vol_csi500_pct']}%, "
-          f"平均 tapered vol {g2['avg_tapered_vol_pct'].get(JS)}% 为各进攻腿最高。"
+          f"平均 tapered vol {g2['avg_tapered_vol_pct'].get(JS)}% 为各进攻标的最高。"
           f"生产 score 的 vol 项系数与 mom 同为 {g2['params']['vol_w']}, 结果军工进 TOP2 "
           f"占 **{g2['pct_of_valid']}%** 的有效周(平均排名 {g2['mean_rank']}/"
           f"{len(g2['offensive_legs'])}), ETF 口径 {g2e['pct_of_valid']}%。")
@@ -865,7 +865,7 @@ def build_answers(res: dict) -> list[dict]:
         a2 += ('这低于 G2 门禁, 说明即使把军工放进池子, 它也几乎不会被选中 —— '
                'E2 回测会得到"未测出结论"而非"有效/无效"。')
     b = g3['betas']
-    a3 = (f"军工周收益对 5 腿回归 R²={g3['r2']}, idiosyncratic share "
+    a3 = (f"军工周收益对 5 只标的回归 R²={g3['r2']}, idiosyncratic share "
           f"**{g3['idio_share_pct']}%**(门禁 {G3_IDIO_MIN_PCT}%, "
           f"{'擦边通过' if g3['idio_share_pct'] < G3_IDIO_MIN_PCT + 5 else '通过'}), "
           f"残差年化波动 {g3['resid_ann_vol_pct']}%。"
@@ -889,8 +889,8 @@ def build_answers(res: dict) -> list[dict]:
           f"结合三门禁 {res['n_gates_passed']}/3, 裁决为 **{res['verdict']}**。{res['verdict_reason']}。")
     if res['n_gates_passed'] < 3:
         a4 += ('  \n注: 这是"在当前 score 与池子结构下不合适", 不等于"军工资产本身没有价值"。'
-               '若要继续这个方向, 应换假说 —— 例如把军工作为事件触发式的条件激活腿'
-               '(而非常设第 6 腿), 并先在 E1 上验证触发信号, 而不是直接放进横截面排序。')
+               '若要继续这个方向, 应换假说 —— 例如把军工作为事件触发式的条件标的'
+               '(而非常规第 6 只标的), 并先在 E1 上验证触发信号, 而不是直接放进横截面排序。')
     return [
         {'q': 'Q1 军工与现有池的相关性到底低不低?', 'a': a1},
         {'q': 'Q2 军工放进池子后能被选中吗(机制风险)?', 'a': a2},

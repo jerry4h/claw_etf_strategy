@@ -1,10 +1,17 @@
-# 虾池ETF轮动策略 v4.6 — 定向 boost 分级应用生产版
+# 虾池ETF轮动策略（当前生产版：v4.8）
 
-基于 **5只ETF** 的周频动量轮动策略，全连续/零门控/四层架构（含 DefAlloc）。
+> **当前生产配置**：`config/strategy_v4_8.yaml`（6-ETF 组合 + 国债走弱切换短融 + 自建 Div10 v2.2 精选红利，单股≤15% + 513100 T-2 阶梯溢价减仓）。  
+> 实盘净值回测（2013-08 ~ 2026-12）：**年化 13.69% / Sharpe 1.624 / 周频最大回撤 5.13% / 日频最大回撤 5.97%**；在线看板：<https://jerry4h.github.io/claw_etf_strategy/>。下方保留 v4.1~v4.6 的历史演进与实验记录。
+
+---
+
+## v4.6 历史基线 — 定向 boost 分级应用
+
+基于 **5只ETF** 的周频动量轮动策略，四层仓位结构（含 DefAlloc）。
 **Sharpe 1.609 / 年化 15.46% / 最大回撤 5.76% / Calmar 2.68**（realized 2013-08 ~ 2026-08）；
-**在 v4.5-pvd 基座上新增定向 boost：Layer 3.5 危机相关性保护分级应用——显性危机
+**在 v4.5-pvd 基础上新增定向 boost：Layer 3.5 危机相关性保护分级应用——显性危机
 （EWMA corr>0.60）满额防御 boost，灰区（≤0.60）定向降进攻不推高防御绝对水平，
-修复持续中相关灰区缺口（合成对抗 grey_corr_combo 中位 MaxDD 12.79%→11.80%，回到 12% 红线内）**。
+修复持续中相关灰区缺口（合成对抗 grey_corr_combo 中位 MaxDD 12.79%→11.80%，回到 12% 上限以内）**。
 
 v4.6 由 **E0→E1→E2→Gate→E3 研究管线 + 完整对抗验证管线** 产出（定向 boost 预研
 7 变体矩阵中唯一全门禁 PASS 的 T1+V3 混合分级；PE 估值防御调制 E2 通过但 E3 对抗
@@ -15,7 +22,7 @@ verdict PASS（worst 11.80%≤12%，机制门禁全过）+ block bootstrap 200 �
 [`docs/v4_6_directed_boost_closure.md`](docs/v4_6_directed_boost_closure.md) 与
 [`docs/adversarial_robustness_methodology.md`](docs/adversarial_robustness_methodology.md)。
 
-**生产状态**：`config/strategy_v4_6.yaml` 为**默认生产 config**（`rebalance_live.py` /
+**生产状态**：`config/strategy_v4_8.yaml` 为**当前默认生产配置**（历史 v4.6 配置保留在 `config/strategy_v4_6.yaml`）（`rebalance_live.py` /
 `run_backtest.py` / `evaluate.py` 等默认路径已全部切换，实盘脚本经 `--verify` 确认与回测
 引擎一致 Δ=0.0066）。前代 `config/strategy_v4_5_pvd.yaml`（PVD 条件激活）保留为
 **前代已验证配置**与影子对照（周度调仓并行输出，4-8 周复盘）；如需切回：
@@ -79,17 +86,17 @@ OOS 泛化门** 优化得到。方法学上有两个关键教训（详见 method
 | OOS 三通道通过率 | 基线 | **全 ≥ v4.2**（A 80%>70%, B 100%=, C 93%>90%） |
 | def_alloc | 0.145 | 0.349（更防御） |
 
-**选型**：**v4.3 已被 v4.5-pvd 取代为默认生产**（v4.5-pvd 以 v4.3 为基座，PVD 条件激活
+**选型**：**v4.3 已被 v4.5-pvd 取代为默认生产**（v4.5-pvd 以 v4.3 为基础，PVD 条件激活
 进一步提升 Sharpe 且 MaxDD 不恶化）。v4.3 保留为前代已验证配置（无跳变 + 更低回撤 + 高 Calmar，
 且经消融确认因子级鲁棒优势）；若更偏好风险调整收益（更高 Sharpe/年化），可切回前代 v4.2：
 `python scripts/rebalance_live.py --config config/strategy_v4_2.yaml`。
 
-## 版本演进（三）：v4.3 → v4.4（相关性危机轴闭环，已就绪待切换）
+## 版本演进（三）：v4.3 → v4.4（相关性危机保护升级，已就绪待切换）
 
 v4.3 的 Layer 3.5（危机相关性加成）存在一个**方法论缺口**：CCC-GARCH 常相关框架的正定性上限
 （cap≈1.69）内，c_mult 只能把进攻对相关推到 ≈0.31，远低于 0.6 触发阈值——Layer 3.5 的参数
 13 年从未被定向压测（真实触发率仅 5.7%）；旧 c_mult 版 corr_crisis_combo 情景中位 MaxDD
-13.78% 穿破 12% 红线。v4.4 闭环该轴：**regime-switching 相关 DGP 压测 + 无状态 EWMA 加权相关
+13.78% 超过 12% 上限。v4.4 补齐了该问题：**regime-switching 相关 DGP 压测 + 无状态 EWMA 加权相关
 （halflife=8）+ corr_crisis 硬门禁 + 防御四参数圆整**。EWMA 默认关闭时 v4.3 配置在新代码上
 **逐位复现**。
 
@@ -117,7 +124,7 @@ v4.4 的 EWMA Layer3.5 成果已随 v4.5-pvd 配置继承（crisis_correlation_e
 
 > **v4.5-pvd PVD 条件激活因子（前代生产，当前影子对照）**：量价背离(Price-Volume Divergence)作为动量接近时的 tiebreaker。
 > 条件：纳指成交额 ∈ [p25, p75]（expanding 无前视门限）且 top-2 动量 gap < 0.05 时注入
-> `0.15×PVD`，否则完全退化为 v4.3 基座。Realized Sharpe 1.603（同窗口 +0.09 vs v4.3），
+> `0.15×PVD`，否则退回为 v4.3 基础版。Realized Sharpe 1.603（同窗口 +0.09 vs v4.3），
 > MaxDD 5.80%，block bootstrap 200 路径胜率 94.5%。**2026-08 曾切换为生产默认，
 > 2026-08-11 由 v4.6 接续**；回退：`python scripts/run_backtest.py --config config/strategy_v4_5_pvd.yaml`。
 > 详见 [`docs/v4_5_pvd_factor_closure.md`](docs/v4_5_pvd_factor_closure.md)。
@@ -126,7 +133,7 @@ v4.4 的 EWMA Layer3.5 成果已随 v4.5-pvd 配置继承（crisis_correlation_e
 > 7 变体矩阵唯一全门禁 PASS 的 T1+V3 混合分级）：EWMA(hl=8) corr 触发（thr 0.45 / slope 0.75，
 > 覆盖灰区 0.3-0.5）；corr>0.60 显性危机满额防御 boost，corr≤0.60 灰区定向降进攻
 > `def += b×(1−def)` 不推高防御绝对水平——修复 v4.5 的灰区缺口（grey_corr_combo 中位
-> MaxDD 12.79%→11.80% 回到 12% 红线内）且 bond_bear 不恶化。Realized Sharpe 1.609 /
+> MaxDD 12.79%→11.80% 回到 12% 上限以内）且 bond_bear 不恶化。Realized Sharpe 1.609 /
 > MaxDD 5.76%；同期 PE 估值防御调制 E2 通过但 E3 对抗门禁失败已裁出（代码保留默认关），
 > R² 动量替换 E2 未过门禁。完整验证链与裁决见
 > [`docs/v4_6_directed_boost_closure.md`](docs/v4_6_directed_boost_closure.md)。
@@ -157,7 +164,7 @@ v4.4 的 EWMA Layer3.5 成果已随 v4.5-pvd 配置继承（crisis_correlation_e
 注：`fut_holding` 是**前 20 名排行榜**而非全市场持仓，数据里不存在真实的 0、只有 NaN；
 用 `groupby().sum()` 会把“未上榜”读成“持仓为 0”，必须逐字段 `sum(min_count=1)`。
 
-> **军工 ETF 标的扩容评估**：评估把军工作为第 6 条腿（或替换中证500）的可行性，
+> **军工 ETF 标的扩容评估**：评估把军工作为第 6 只标的（或替换中证500）的可行性，
 > 三道先定后测门禁只过 **2/3 → NO-GO（不进 E2）**。双口径：中证军工指数 399967.SZ
 > （2013 起全样本）+ 国泰中证军工ETF 512660.SH（2016-08 上市，军工 ETF 中最早且流动性最好）。
 > ① **G1 低相关 FAIL** —— 与中证500 周收益相关 **0.8153**（ETF 口径 0.7783），且高波段升到
@@ -211,7 +218,7 @@ v4.4 的 EWMA Layer3.5 成果已随 v4.5-pvd 配置继承（crisis_correlation_e
 | `dynamic_margin_sensitivity` | **1.0** | 1.0 | 1.0 | 动态 margin 对 score gap 波动率敏感度 |
 | `dynamic_margin_window` | **3** | 3 | 3 | 动态 margin 的 score gap 回看窗口(周) |
 | `fee_rate` | **0.005%** | 0.005% | 0.005% | 交易费率（单边） |
-| `T` (DefAlloc) | **0.30** | 0.30 | 0.30 | 红利低波 vol 红线（领域选择，非调优） |
+| `T` (DefAlloc) | **0.30** | 0.30 | 0.30 | 红利低波波动率上限（经验设定，非调优） |
 
 **参数演化的机制归因**（节点 2 Morris + 节点 3 优化 + 消融）：Layer1 打分权重（`vol_w`/`mom_w`）
 对对抗鲁棒 μ*≈0（Layer1 与鲁棒性正交），鲁棒性只由 Layer3 防御参数 + vol 估计器决定。消融
@@ -291,15 +298,15 @@ T 是领域选择，非超参数：
 
 | 层次 | 设计 | v4.3 结果 | 判据 |
 |------|------|:---:|:---:|
-| **Test 1** 参数轴 | 8 活参 × ±15% 单参扫描（45 次回测） | 最大 Sharpe 掉幅 −10.3%（top_n 离散跳跃），其他 <6%；无断崖；参数×Sharpe \|ρ\| < 0.13 | **PASS** |
-| **Test 2** 数据轴 | 200 次 block bootstrap（block=13w） | 绝对 P10 Sharpe=0.886 但 **EW baseline 自己 P10=0.564**；策略 alpha vs EW 96% 路径为正、alpha P10 = +0.078 | **相对 PASS** |
+| **Test 1** 参数维度 | 8 活参 × ±15% 单参扫描（45 次回测） | 最大 Sharpe 掉幅 −10.3%（top_n 离散跳跃），其他 <6%；无断崖；参数×Sharpe \|ρ\| < 0.13 | **PASS** |
+| **Test 2** 数据维度 | 200 次 block bootstrap（block=13w） | 绝对 P10 Sharpe=0.886 但 **EW baseline 自己 P10=0.564**；策略 alpha vs EW 96% 路径为正、alpha P10 = +0.078 | **相对 PASS** |
 | **Test 3** 联合 | LHS 200 组 (Δparams ±10%, seed) | 联合方差 0.0774 < 边缘和 0.0970；**交互项 ≈ 0**（QQ 图沿 y=x）；无薄峰 | **PASS** |
 
 **关键判据**（诊断过拟合的正确工具）：
 
 - **联合/边缘方差比 = 0.80 ≤ 1.30**（无薄峰，参数扰动与数据扰动几乎正交）
 - **策略跑赢 EW 的 bootstrap 路径 = 96.0%**（真正的策略 alpha 稳健性）
-- **参数轴单独方差 = 0.0021**（σ ≈ 0.046，参数最优点位于扁平谷底而非针尖山峰）
+- **参数维度单独方差 = 0.0021**（σ ≈ 0.046，参数最优点位于扁平谷底而非针尖山峰）
 
 绝对分位数（Sharpe P10、MaxDD P90）不区分"策略脆弱"与"历史路径本身的方差"——EW 自己在 bootstrap 下 P10 都掉到 0.564。真正的过拟合诊断是**同一 bootstrap 路径下策略 vs EW 的 alpha**，v4.3 alpha P10=+0.078 / P50=+0.350 / P90=+0.606，96% 胜率。
 
@@ -325,7 +332,7 @@ claw_etf_strategy/
 │   └── strategy_v3_1.yaml               # 更早历史版本
 ├── docs/
 │   ├── adversarial_robustness_methodology.md   # v4.0 完整方法学
-│   ├── v4_4_crisis_correlation_closure.md      # v4.4 相关性危机轴闭环 (动机/选型/实现/验收)
+│   ├── v4_4_crisis_correlation_closure.md      # v4.4 相关性危机保护升级 (动机/选型/实现/验收)
 │   └── premium_management_sop.md               # QDII 溢价管理 SOP (每周运维, 任务23)
 ├── src/
 │   ├── backtest.py                      # 回测引擎
@@ -343,7 +350,7 @@ claw_etf_strategy/
 │   ├── run_walkforward.py               # Walk-Forward（--reoptimize/--benchmark）
 │   ├── cost_sensitivity.py              # 交易成本敏感性分析
 │   ├── update_etf_data_tushare.py       # Tushare 数据更新
-│   ├── premium_sentinel.py              # 调仓日溢价哨兵 (只提示不切换, rebalance_live --premium-check 调用)
+│   ├── premium_sentinel.py              # 调仓日溢价检查 (只提示不切换, rebalance_live --premium-check 调用)
 │   ├── # ---- v4.0 对抗鲁棒框架 ----
 │   ├── data_manifold.py                 # 真实数据流形拟合(VAR+GARCH), 供合成对抗共享
 │   ├── adversarial_robustness.py        # 对抗评估内核(robustness_score + 机制分组)
@@ -442,20 +449,20 @@ python scripts/oos_validation.py
 
 方法学与设计边界（对抗空间局限、机制分组、决策依据）详见 [`docs/adversarial_robustness_methodology.md`](docs/adversarial_robustness_methodology.md)。
 
-## 运维：QDII 溢价管理（哨兵 + SOP，任务 #19~#23）
+## 运维：QDII 溢价管理（溢价检查 + 操作规程）
 
-### 溢价哨兵（每周调仓日例行）
+### 溢价检查（每周调仓日例行）
 ```bash
 python scripts/rebalance_live.py --premium-check   # 调仓计算 + 拉取 513100 及 6 只候选最新溢价
 python scripts/premium_sentinel.py                 # 手工诊断入口（仅溢价，直接运行时才联网）
 ```
-哨兵**只提示、不自动切换**，数据获取失败自动降级、不中断调仓主流程。读输出时以**溢价数值**
-对照 SOP 纪律表执行（哨兵 2.0%/2.5% 双阈值仅是告警分层，运营纪律线为 **1.5%**，详见下）。
+该检查**只提示、不自动切换**，数据获取失败时自动降级、不中断调仓主流程。查看输出时以**溢价数值**
+对照操作规程执行（1.5%/2.5% 双阈值为告警分层，实际操作线为 **1.5%**，详见下）。
 
 ### 操作纪律与 SOP
 完整每周流程、纪律表（溢价区间 × 新增/存量 × 动作）、场外联接申赎要点（T+2 时序/对账/限购）、
 异常预案见 [`docs/premium_management_sop.md`](docs/premium_management_sop.md)。核心纪律一句话：
-**纳指腿新增/加仓在溢价 >1.5% 时走场外联接申购；卖出照常场内；存量只监控不自动动**
+**纳指仓位新增或加仓在溢价 >1.5% 时走场外联接基金申购；卖出照常在场内执行；存量持仓只监控不自动切换**
 （依据与完整决策链见 [`output/experiments/premium_decision.md`](output/experiments/premium_decision.md)，
 其中含 E3 对自动开关机制的否决、p*≈2.1% 旧框架的证伪记录、以及存量高溢价仓位"轮换变现"
 的人工决策账目）。本节纪律取代早前"溢价 >2% 延迟买入"的旧提示口径。
@@ -479,12 +486,12 @@ python scripts/premium_sentinel.py                 # 手工诊断入口（仅溢
 - 阈值基准使用状态文件 `data/.last_alloc.json`（上次实仓），首次无状态文件时降级到上周理论仓位
 - 确认调仓后请带 `--save-state` 参数保存仓位状态，下次阈值判断更准
 - 如有多日频分析需求，日频 DD 比周频高约 0.3~2pp
-- 纳指ETF如出现 QDII 溢价 >1.5%，新增按 SOP §3 纪律表走场外联接（哨兵阈值已与纪律线对齐）
+- 纳指ETF如出现 QDII 溢价 >1.5%，新增仓位按操作规程 §3 走场外联接基金（检查阈值已与操作线对齐）
 - PE 分位因子(pe_percentile)已算但**未接入决策**——策略为纯价量(动量+波动率)，无估值逻辑
 - 数据更新脚本基线为 `data/all_etfs_nav_latest.csv`(可用 `ETF_BASE_FILE` 覆盖)，勿指向已弃用的 h20269_scaled 文件
 - 策略基于历史回测，**不保证未来收益**
 - **v4.0 对抗鲁棒框架**基于 CCC-GARCH 合成 + block bootstrap 的重采样评估，覆盖同分布下的路径不确定性；不能内生地产生 regime switching / DCC / 非对称尾相依（详见 methodology 文档第 8 节）。σ×1.4 类极端复合冲击处于策略族架构上界，需资产池/杠杆结构层面解决而非超参调整
-- **v4.6 是当前生产 config**：所有默认路径已切换（实盘脚本支持定向 boost 分级应用并经 `--verify` 与引擎对齐，Δ=0.0066）。回退前代 v4.5-pvd：`--config config/strategy_v4_5_pvd.yaml`；v4.3：`--config config/strategy_v4_3.yaml`；v4.2：`--config config/strategy_v4_2.yaml`；历史基线 v4.1：`--config config/strategy_v4_1.yaml`。完整取向对比见上方版本演进章节
-- **v4.6 裁出项留档**：PE 估值防御调制（pe_defense，E2 PASS 但 E3 对抗门禁 FAIL：bond_bear/stagflation 机制 Sharpe 跑输等权）代码保留默认关，待重新设计（如危机条件交互/更低 δ）；R² 动量替换 E2 NO-GO 归档。见 `docs/v4_6_directed_boost_closure.md`
-- **稀疏脉冲类因子的评估教训（份额/期货两条线共同固化）**：① 稀疏脉冲不能用全样本连续 IC 判死（隐含“每周都线性有效”），改事件研究 + 真回测；② 非平稳序列禁用 expanding 分位（只认“历史新高”会把触发全挤在少数年份），改滚动分位 + 触发年份跳数门禁；③ MaxDD 不能当唯一主指标（被单一历史极值锚死、对干预不敏感），用 Ulcer / 平均回撤 / 条件回撤；④ 安慰剂“只重排触发日期”比单纯 block bootstrap 更能排除“改善来自动作本身”的混淆；⑤ 区分“证否”与“未测出结论（no-op）”；⑥ 事后拆解必须标注已用自由度与校正后阈值。详见 `docs/share_pulse_factor_closure.md` 第 9 节
+- **v4.8 是当前生产配置**（`config/strategy_v4_8.yaml`）：所有默认入口均已切换，实盘脚本经 `--verify` 与回测引擎误差为 0。前代 v4.6（`config/strategy_v4_6.yaml`）说明如下：原默认路径曾切换至 v4.6（实盘脚本支持定向 boost 分级应用并经 `--verify` 与引擎对齐，Δ=0.0066）。回退前代 v4.5-pvd：`--config config/strategy_v4_5_pvd.yaml`；v4.3：`--config config/strategy_v4_3.yaml`；v4.2：`--config config/strategy_v4_2.yaml`；历史基线 v4.1：`--config config/strategy_v4_1.yaml`。完整取向对比见上方版本演进章节
+- **v4.6 未采纳项说明**：PE 估值防御调制（pe_defense，E2 PASS 但 E3 对抗门禁 FAIL：bond_bear/stagflation 机制 Sharpe 跑输等权）代码保留默认关，待重新设计（如危机条件交互/更低 δ）；R² 动量替换 E2 NO-GO 归档。见 `docs/v4_6_directed_boost_closure.md`
+- **稀疏脉冲类因子的评估教训（份额/期货两条线共同固化）**：① 稀疏脉冲不能用全样本连续 IC 判死（隐含“每周都线性有效”），改事件研究 + 真回测；② 非平稳序列禁用 expanding 分位（只认“历史新高”会把触发全挤在少数年份），改滚动分位 + 触发年份跳数门禁；③ MaxDD 不能当唯一主指标（容易被单一历史极值主导、对干预不敏感），用 Ulcer / 平均回撤 / 条件回撤；④ 安慰剂“只重排触发日期”比单纯 block bootstrap 更能排除“改善来自动作本身”的混淆；⑤ 区分“证否”与“未测出结论（no-op）”；⑥ 事后拆解必须标注已用自由度与校正后阈值。详见 `docs/share_pulse_factor_closure.md` 第 9 节
 - **v4.4 成果已随 v4.5-pvd 继承**：EWMA Layer3.5 + 圆整防御参数均包含在 v4.5-pvd 配置中（v4.4 单独配置保留作对照）。压测入口：`evaluate.py --corr-scenarios`（corr_crisis 硬门禁）、`oos_validation.py --corr-variants`。详见 `docs/v4_4_crisis_correlation_closure.md`

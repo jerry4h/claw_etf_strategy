@@ -10,7 +10,7 @@ margin 机制和 PVD gap<0.05 条件有交互——先隔离评估 (M0 关闭 ma
   - 分数差值双向过滤 ("枪打出头鸟", 核资轮-添油加醋帖) — H2 极端离散不换仓
   - 最小持有期/止盈冷却 (区间涨幅帖) — 本轮不做 (状态机复杂度高, 留后续)
 
-变体 (基座 = v4.5-pvd 生产 config, 源码手术 monkeypatch, 零 src/ 改动):
+变体 (基准配置 = v4.5-pvd 生产 config, 运行时 monkeypatch, 零 src/ 改动):
   BASE : 生产现状
   M0   : 隔离对照 — 关闭 score margin 机制 (量化现有换手抑制的贡献)
   H1a  : holding bias ε=0.01 (现持仓评分 +ε 后再选 top-2)
@@ -225,7 +225,7 @@ def main():
 def render_md(res):
     L = []
     L.append("# 实验: C2 换手抑制 / 滞回带 (holding-bias) 研究\n")
-    L.append(f"> {pd.Timestamp.today().date()} | 基座 v4.5-pvd | bootstrap block=13 "
+    L.append(f"> {pd.Timestamp.today().date()} | 基准配置 v4.5-pvd | bootstrap block=13 "
              f"n={BOOT_N} | 脚本 `scripts/_exp_hysteresis_study.py` | 零 src/ 改动\n")
     d = res["spread_diag"]
     L.append("## 1. 诊断与设计\n")

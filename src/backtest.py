@@ -176,7 +176,7 @@ def run_backtest(
     if getattr(config, 'cash_etf_enabled', False) and not any(
         any(k in col for k in ('货基', '货币', '短融')) for col in weekly_nav.columns
     ):
-        # 5-ETF 合成对抗/OOS路径自动补齐保守货基压舱石(年化低于 rf=2.5%, 零白送alpha)
+        # 5-ETF 合成对抗/OOS路径自动补齐保守货币ETF列(年化低于 rf=2.5%, 不引入额外超额收益)
         _r_w = (1.0 + getattr(config, 'cash_synthetic_annual_rate', 0.020)) ** (1.0 / 52.0) - 1.0
         weekly_nav = weekly_nav.copy()
         weekly_nav['货基ETF'] = 100.0 * ((1.0 + _r_w) ** np.arange(len(weekly_nav)))
@@ -197,7 +197,7 @@ def run_backtest(
     # === 3. 因子计算 ===
     # --- v4.6 PE 防御调制预计算 (慢变量, pe_defense_enabled 时才计算; 对齐口径
     #     同 C1/E2 探针: 5年滚动分位 + shift(1) 防前视 + ffill asof 周一→周五标签) ---
-    # --- v4.7/v4.8 QDII 513100 溢价路由预计算 (仅对真实市场数据生效; 合成 GARCH/Bootstrap 临时路径无真实溢价, 自动跳过防日历泄漏) ---
+    # --- v4.7/v4.8 QDII 513100 溢价减仓预计算 (仅对真实市场数据生效; 合成 GARCH/Bootstrap 临时路径无真实溢价, 自动跳过防日历泄漏) ---
     _is_synthetic_path = any(
         tok in str(_nav_path) for tok in ('_synth_', '_score_', '_boot_', '_oos_', '/tmp/', 'adversarial/_')
     )
@@ -509,7 +509,7 @@ def run_backtest(
                                if not np.isnan(scores_vec[j])}
             sm_weights = compute_softmax_allocation(off_scores_dict, eff_softmax_temperature)
 
-        # --- vol 防御温度计（v4.6 纳指单腿 / v4.7 多腿或组合目标波动率）---
+        # --- 波动率防御调节（v4.6 仅用纳指 / v4.7 多资产或组合目标波动率）---
         nasdaq_vol = vol_values[i, NASDAQ_IDX]
         _vdef_mode = getattr(config, 'vol_defense_mode', 'nasdaq')
         if _vdef_mode == 'nasdaq' or not selected_off:
@@ -597,7 +597,7 @@ def run_backtest(
                 def_ratio = max(def_ratio, ss_def)
             previous_def = ss_def
 
-        # --- 止损兜底（Phase A-2 分层 vs D1 三层 vs 原始单层）---
+        # --- 止损保护（Phase A-2 分层 vs D1 三层 vs 原始单层）---
         if config.ptiered_stop_loss:
             level, forced_def = check_stop_loss_ptiered(nav, peak, config)
             def_ratio = max(def_ratio, forced_def)
@@ -657,7 +657,7 @@ def run_backtest(
         else:
             eff_hl_ratio = config.hongli_ratio
 
-        # --- v4.7/v4.8 债熊防御路由器 (严格因果: 仅用 nav_values[:i+1]) ---
+        # --- v4.7/v4.8 国债走弱防御切换 (严格因果: 仅用 nav_values[:i+1]) ---
         _cash_ids = [j for j in def_idx if any(k in etf_names[j] for k in ('货基', '货币', '短融'))]
         _bond_ids = [j for j in def_idx[1:] if j not in _cash_ids] if len(def_idx) >= 2 else []
         _bond_idx = _bond_ids[0] if _bond_ids else None
@@ -680,7 +680,7 @@ def run_backtest(
                 if _cash_idx is not None:
                     _bond_to_cash = max(_bond_to_cash, _shift)
                 elif len(def_idx) >= 2:
-                    # 5-ETF 债熊路由: 仅当红利低波相对国债动量更强时，将部分国债份额转向红利低波
+                    # 5-ETF 国债走弱切换: 仅当红利低波相对国债动量更强时，将部分国债份额转向红利低波
                     _hl_idx = def_idx[0]
                     _hl_mom = (_nav_arr[i, _hl_idx] / _nav_arr[i - _bm_w, _hl_idx] - 1.0) if i >= _bm_w else 0.0
                     if _hl_mom > _b_mom:
@@ -725,7 +725,7 @@ def run_backtest(
                 alloc, prev_hl_gear, _hl_idx_gear, _bond_idx, _cash_idx, config
             )
 
-        # --- v4.7/v4.8 QDII 513100 溢价路由 (纳指溢价超阈值时按阶梯折减并转入低波防御资产) ---
+        # --- v4.7/v4.8 QDII 513100 溢价减仓 (纳指溢价超阈值时按阶梯减仓并转入低波防御资产) ---
         if _qdii_premium_values is not None and alloc[NASDAQ_IDX] > 0:
             _pv = _qdii_premium_values[i]
             if not np.isnan(_pv):

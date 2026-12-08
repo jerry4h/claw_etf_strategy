@@ -7,7 +7,7 @@
   把权重推向下跌中的防御资产 → MaxDD 恶化 (M-C/M-D 全 FAIL 的根因之一)。
   定向 boost: 高相关 → 仅对进攻端降权, 不(少)推高防御绝对水平。
 
-变体矩阵 (基座 = v4.4 EWMA Layer3.5, PVD 不参与以隔离合成路径的量数据依赖):
+变体矩阵 (基准配置 = v4.4 EWMA Layer3.5, PVD 不参与以隔离合成路径的量数据依赖):
   触发器:
     T0 = 生产 EWMA(hl=8) thr 0.60 slope 1.875 (v4.4/v4.5-pvd 现状)
     T1 = EWMA(hl=8) thr 0.45 slope 0.75 (M-C 触发器, 覆盖灰区 0.3-0.5)
@@ -27,7 +27,7 @@
   corr_crisis_combo (0.85+σ1.2+muoff0.8)   — 复合冲击不劣化
   realized (真实历史)                       — 生产口径不回退
 
-实现: inspect 源码手术 (只替换 boost 应用块, 其余逐字符与 src/backtest.py
+实现: inspect 运行时替换 (只替换 boost 应用块, 其余逐字符与 src/backtest.py
 一致) + monkeypatch src.backtest.run_backtest; 触发器 monkeypatch
 src.backtest.compute_crisis_boost。零 src/ 改动, 零生产文件改动。
 
@@ -241,8 +241,8 @@ VARIANTS = [
 def main():
     t0 = time.time()
     cfg = load_config(CFG44)
-    assert cfg.pvd_enabled is False, "基座不应含 PVD (合成路径无量数据)"
-    assert getattr(cfg, "crisis_corr_ewma_enabled", False), "基座应为 EWMA Layer3.5 (v4.4)"
+    assert cfg.pvd_enabled is False, "基准配置不应含 PVD (合成路径无量数据)"
+    assert getattr(cfg, "crisis_corr_ewma_enabled", False), "基准配置应为 EWMA Layer3.5 (v4.4)"
 
     print("[setup] 加载真实数据 + 拟合 VAR(1)-t + GARCH ...")
     nav, wk, w_rets = dm.load_real()
@@ -314,7 +314,7 @@ def render_md(res):
     REF = res["variants"]["REF_T1_C"]
     L = []
     L.append("# 实验: B1 定向 boost 预研 (Layer 3.5 应用点重构)\n")
-    L.append(f"> {pd.Timestamp.today().date()} | 基座 {res['base_config']} | "
+    L.append(f"> {pd.Timestamp.today().date()} | 基准配置 {res['base_config']} | "
              f"seeds={res['seeds']} | 脚本 `scripts/_exp_directed_boost_study.py` | "
              f"数据 `output/experiments/exp_directed_boost.json` | 零生产文件改动\n")
     L.append("## 1. 设计\n")
@@ -322,7 +322,7 @@ def render_md(res):
     L.append("应用点: C = 现状 `def+=b`; V1 = 比例式 `def+=b(1-def)` (进攻缩(1-b), 释放进防御); "
              "V2 = 现金缓冲 (def 不动, 进攻 alloc×(1-b), 释放留现金 0 收益); "
              "V3 = 混合 (EWMA corr>0.60 显性危机用 C 满额保护, 灰区用 V1 定向)。\n")
-    L.append("实现: inspect 源码手术 (boost 应用块替换, 其余逐字符同生产) + monkeypatch, 零 src/ 改动。\n")
+    L.append("实现: inspect 运行时替换 (boost 应用块替换, 其余逐字符同生产) + monkeypatch, 零 src/ 改动。\n")
     L.append("前视面: 触发沿用 [i-window,i) 已完成收益; 应用点只消费第 i 周已有决策量, 无新信息面。\n")
 
     L.append("## 2. Realized (真实历史)\n")
@@ -388,7 +388,7 @@ def render_md(res):
                  "分级应用而非一刀切才是正确形态。")
     L.append("- V2 现金缓冲的代价: 显性危机 (corr_regime_shift/corr_crisis_combo) 中债券上行时"
              "释放权重拿不到防御收益, Sharpe 可能小幅劣化——用灰区/bond_bear 改善交换。")
-    L.append("- 合成 DGP 无 PVD/量维度, 基座用 v4.4 (PVD 关闭) 隔离; 若立项 E3 需在 v4.5-pvd 上"
+    L.append("- 合成 DGP 无 PVD/量维度, 基准配置用 v4.4 (PVD 关闭) 隔离; 若立项 E3 需在 v4.5-pvd 上"
              "复验 realized 与 block bootstrap。")
     L.append("- 前视面核查: V3 的分级判断用 EWMA corr (同触发器口径, [i-window,i) 已完成收益), "
              "未引入新信息面; V1/V2 应用点只消费第 i 周已有决策量。")

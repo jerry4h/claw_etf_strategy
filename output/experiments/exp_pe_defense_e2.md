@@ -1,6 +1,6 @@
 # 实验: C1→E2 PE 估值分位防御调制 (v4.6 候选门禁)
 
-> 2026-08-11 | 基座 v4.5-pvd | 形态锁定: pe_pct(t-1)>0.9 → def_ratio +δ (封顶 max_def) | bootstrap block=13 n=200 | 零 src/ 改动
+> 2026-08-11 | 基准配置 v4.5-pvd | 形态锁定: pe_pct(t-1)>0.9 → def_ratio +δ (封顶 max_def) | bootstrap block=13 n=200 | 零 src/ 改动
 
 PE 数据: 对齐 679 周, pe>0.9 共 168 周 (24.7%); 口径 calculate_pe_percentile(5y) + shift(1) + ffill asof (周一PE→周五标签)。
 

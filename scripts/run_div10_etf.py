@@ -1,22 +1,22 @@
 #!/usr/bin/env python3
 """
-Personal-DivLowVol-10 v2.2 (宁缺毋滥 · 严格无回退 · 单股上限15% · 空位停泊短融/货基)
+Personal-DivLowVol-10 v2.2 (严格筛选 · 无放宽回退 · 单股上限15% · 剩余预算配置短融/货基)
 ================================================================================
 统一实盘与回测唯一真源 (Single Source of Truth)：
   1. 严格门槛（无 FB1/FB2 放宽回退）：
      - 非 ST/退市、上市 ≥ 730 天、总市值 ≥ 100 亿、股息率 (dv_ttm.fillna(dv_ratio)) ≥ 2.8%、0 < PE < 35
      - 双正增长：最新 PIT 财报 营收同比 > 0% 且 归母净利同比 > 0%，上期完整年报净利同比 ≥ -10%
-     - 质量底座：3Y 平均 ROE ≥ 10%，非金融近 3 年经营现金流负值年数 < 2
+     - 基本面质量：3 年平均 ROE ≥ 10%，非金融企业近 3 年经营现金流为负的年数 < 2
      - 估值与周期过滤：剔除强周期申万一级行业、剔除 (3Y ΔPE > +70% 且 DV < 3.8%) 泡沫股
-     - 防大坑低波（严格 250 交易日窗口）：Vol250 ≤ 26%、近 1 年最大回撤 > -28%、距 1 年高点回撤 > -20%
+     - 低波动与低回撤（250 交易日窗口）：Vol250 ≤ 26%、近 1 年最大回撤 > -28%、距 1 年高点回撤 > -20%
   2. 综合打分（含 20% 抗 PE 膨胀因子）：
      0.38*(-vol) + 0.28*(dv) + 0.14*(roe3) + 0.20*(-pe_3y_chg)
-  3. 组合构建与宁缺毋滥规则（V2 · max_single=15%）：
+  3. 组合构建与仓位上限规则（V2 · 单股≤15%）：
      - 至多选 10 只、单申万一级行业 ≤ 3 只、Top-20 持仓缓冲防无谓换手
      - 单股权重上限 = min(15%, 1 / k)（对应 32% 宏观档位下占总资金 ≤ 4.8%）：
-       * k >= 7 只：股票腿 100% 满配（如 10 只各 10%，7 只各 14.3%）
-       * 1 <= k <= 6 只：仅投 k × 15% 于股票，余下 (1 - k × 15%) 自动停泊短融/货基 ETF
-       * k == 0 只：股票腿 100% 停泊短融/货基 ETF（零崩溃、零硬凑烂股）
+       * k >= 7 只：红利组合满仓股票（如 10 只各 10%，7 只各 14.3%）
+       * 1 <= k <= 6 只：股票仓位为 k × 15%，余下 (1 - k × 15%) 自动配置短融/货基 ETF
+       * k == 0 只：红利组合全部配置短融/货基 ETF（不放宽标准凑数）
 """
 from __future__ import annotations
 
@@ -266,12 +266,12 @@ def allocate_budget_safe_lots(
 
 
 def main():
-    ap = argparse.ArgumentParser(description="Personal-DivLowVol-10 v2.2 (宁缺毋滥 · 无回退 · 单股上限15%)")
-    ap.add_argument("--capital", type=float, default=320000.0, help="股票腿预算 (元), 如100万总资金按32%%满配填 320000")
+    ap = argparse.ArgumentParser(description="Personal-DivLowVol-10 v2.2 (严格筛选 · 无放宽回退 · 单股上限15%)")
+    ap.add_argument("--capital", type=float, default=320000.0, help="红利组合预算 (元), 如100万总资金按32%%满配填 320000")
     ap.add_argument("--holdings", type=str, default="002807.SZ", help="当前持仓股票代码(逗号分隔)")
     ap.add_argument("--n-stocks", type=int, default=10, help="目标最多持股数, 默认 10")
     ap.add_argument("--max-ind", type=int, default=3, help="单申万一级行业最大持股数, 默认 3")
-    ap.add_argument("--max-single", type=float, default=0.15, help="单股占股票腿权重上限, 默认 0.15 (15%%, 7股即满配)")
+    ap.add_argument("--max-single", type=float, default=0.15, help="单股占红利组合权重上限, 默认 0.15 (15%%, 7股即可满配)")
     ap.add_argument("--mv-min", type=float, default=100.0, help="最小总市值(亿元), 默认 100")
     ap.add_argument("--dv-min", type=float, default=2.8, help="最小股息率(%%), 默认 2.8")
     ap.add_argument("--buf-rank", type=int, default=20, help="已有持仓保留缓冲排名, 默认 20")
@@ -331,14 +331,14 @@ def main():
 
     print("=" * 124)
     print(
-        f" Personal-DivLowVol-10 v2.2 (宁缺毋滥 · 无回退 · 单股≤{args.max_single*100:.0f}%) | 基准日: {live_date} "
-        f"| 股票腿预算: ¥{args.capital:,.0f} | 严格池: {len(clean)}只 -> 入选: {n_pick}只 "
+        f" Personal-DivLowVol-10 v2.2 (严格筛选 · 单股≤{args.max_single*100:.0f}%) | 基准日: {live_date} "
+        f"| 红利组合预算: ¥{args.capital:,.0f} | 达标池: {len(clean)}只 -> 入选: {n_pick}只 "
         f"(股票 {target_eq_frac*100:.0f}% / 短融停泊 {cash_park_frac*100:.0f}%)"
     )
     print("=" * 124)
 
     if holdings:
-        print("\n[1] 当前持仓排雷体检:")
+        print("\n[1] 当前持仓检查:")
         for c in holdings:
             if c not in panel.index:
                 print(f"  - {c}: 未在行情库中找到")
@@ -355,11 +355,11 @@ def main():
     total_used = 0.0
 
     if n_pick == 0:
-        print("\n[2] 本期严格达标池为 0 只（宁缺毋滥，绝不放宽凑数）:")
-        print(f"    → 股票腿 100% 资金 (¥{args.capital:,.0f}) 全部停泊短融/货基 ETF (511360.SH / 511880.SH)！")
+        print("\n[2] 本期达标候选为 0 只（不放宽标准凑数）:")
+        print(f"    → 红利组合全部资金 (¥{args.capital:,.0f}) 配置短融/货基 ETF (511360.SH / 511880.SH)。")
     else:
         print(f"\n[2] 本期入选 {n_pick} 只严格达标股 (单只目标 ¥{per_slot:,.0f} ≤ {args.max_single*100:.0f}%, 股票预算 ¥{eq_budget:,.0f}, 空位停泊短融 ¥{args.capital - eq_budget:,.0f}):")
-        print(f'{"#":>2s} {"代码":9s} {"名称":8s} {"行业":6s} | {"现价":6s} {"建议股数":7s} {"实际金额":9s} {"占腿":5s} | {"PE":5s} {"3YΔPE":6s} {"DV%":5s} {"ROE3%":5s} {"Rev%":6s} {"NP%":6s} {"Vol%":5s} {"1YDD":6s} | {"操作"}')
+        print(f'{"#":>2s} {"代码":9s} {"名称":8s} {"行业":6s} | {"现价":6s} {"建议股数":7s} {"实际金额":9s} {"占比":5s} | {"PE":5s} {"3YΔPE":6s} {"DV%":5s} {"ROE3%":5s} {"Rev%":6s} {"NP%":6s} {"Vol%":5s} {"1YDD":6s} | {"操作"}')
         for i, c in enumerate(picked, 1):
             r = clean.loc[c]
             px_c = float(r["close"])
@@ -389,13 +389,13 @@ def main():
             f"停泊短融/余留现金 ¥{args.capital - total_used:,.0f}) | 行业数: {sub['ind'].nunique()} ({sub['ind'].value_counts().to_dict()})"
         )
         print(
-            f"因子画像 | 等权PE={sub['pe'].mean():.2f}x | 等权股息率={sub['dv'].mean():.2f}% | "
+            f"组合指标 | 等权PE={sub['pe'].mean():.2f}x | 等权股息率={sub['dv'].mean():.2f}% | "
             f"3Y_ROE={sub['roe3'].mean():.1f}% | Vol240={sub['vol240'].mean()*100:.1f}% | 1Y最大回撤均值={sub['mdd_1y'].mean()*100:.1f}%"
         )
 
     backups = [c for c in clean.index if c not in picked][:5]
     if backups:
-        print("\n[3] 候补替补席 Top-5 (全部严格双正增长+无大坑):")
+        print("\n[3] 备选标的 Top-5 (全部符合筛选条件):")
         for j, c in enumerate(backups, 1):
             r = clean.loc[c]
             p3 = f"{r['pe_3y_chg']*100:+5.0f}%" if pd.notna(r["pe_3y_chg"]) else "  N/A"

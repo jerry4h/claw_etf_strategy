@@ -46,7 +46,7 @@ tools: Read, Grep, Glob, Bash, Write, Edit
 | 13 | 容器可见 | display:none/visibility:hidden |
 | 14 | minmax ≤ 300px | 超限 |
 
-## CSS 响应式铁律
+## CSS 响应式规范
 
 - 所有布局 grid：`repeat(auto-fit, minmax(280px, 1fr))`
 - 绝不用 `repeat(2,1fr)` / `repeat(3,1fr)`
