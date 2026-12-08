@@ -362,6 +362,26 @@ def _build_data(cfg):
             "defensive_weeks": m["defensive_weeks"],
         },
     }
+    _oos_nav = nav["nav"][nav.index >= pd.Timestamp("2021-01-01")]
+    if len(_oos_nav) >= 10:
+        _oos_yrs = (_oos_nav.index[-1] - _oos_nav.index[0]).days / 365.25
+        _oos_cg = (_oos_nav.iloc[-1] / _oos_nav.iloc[0]) ** (1.0 / _oos_yrs) - 1.0
+        _oos_r = _oos_nav.pct_change().dropna()
+        _oos_sh = (_oos_r.mean() * 52 - cfg.risk_free_rate) / (_oos_r.std() * np.sqrt(52)) if _oos_r.std() > 0 else 0.0
+        data["metrics"]["oos_annual_return"] = round(float(_oos_cg) * 100, 2)
+        data["metrics"]["oos_sharpe"] = round(float(_oos_sh), 3)
+    _div10_json = PROJ / "data" / "div10_v21_live.json"
+    if getattr(cfg, "hongli_gear_enabled", False) and _div10_json.exists():
+        try:
+            _d10 = json.loads(_div10_json.read_text(encoding="utf-8"))
+            _d10["gear_levels"] = [round(float(x) * 100, 1) for x in cfg.hongli_gear_levels]
+            _d10["deadband"] = round(float(cfg.hongli_gear_deadband) * 100, 1)
+            _d10["emergency_exit"] = round(float(cfg.hongli_gear_emergency_exit) * 100, 1)
+            data["div10_live"] = _d10
+        except Exception:
+            data["div10_live"] = None
+    else:
+        data["div10_live"] = None
 
     nav_dates = [str(d.date()) for d in nav.index]
 
@@ -673,6 +693,20 @@ body {font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,'Noto Sans 
   </div>
 </div>
 
+<div class="panel" id="div10-panel" style="margin-bottom:16px;">
+  <h2 style="display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:8px;">
+    <span>📋 自建红利低波十股 (Div10 v2.1) · 实盘买入清单与操作指南</span>
+    <span style="display:inline-flex;align-items:center;gap:6px;text-transform:none;letter-spacing:0;font-size:0.76rem;color:var(--text);">
+      总资金(万元):
+      <input id="div10-cap-input" type="number" min="10" max="5000" step="10" value="100"
+             style="width:74px;background:rgba(11,17,33,0.9);color:var(--accent);border:1px solid var(--border);border-radius:6px;padding:3px 8px;font-weight:700;font-size:0.8rem;">
+    </span>
+  </h2>
+  <div id="div10-summary" style="font-size:0.78rem;color:var(--muted);margin-bottom:12px;line-height:1.6;"></div>
+  <div class="table-wrap" id="div10-table"></div>
+  <div id="div10-guide" style="margin-top:14px;padding:12px 14px;background:rgba(11,17,33,0.65);border:1px solid var(--border);border-radius:8px;font-size:0.76rem;color:var(--muted);line-height:1.75;"></div>
+</div>
+
 <div class="grid-2">
   <div class="panel">
     <h2>📊 年度收益</h2>
@@ -708,7 +742,7 @@ const DATA = __DATA__;
   const d = DATA;
   const {meta,metrics:m,nav:nd,defense:dfe,drawdown:dwd,
          holdings,holdings_history:hh,annual_returns:ann,etf_stats:etfS,
-         holdings_live:hl,
+         holdings_live:hl,div10_live:div10,
          recent_ytd:rytd,recent_year1:r1y,recent_month3:r3m,params,national_team:nt} = d;
 
   // Header
@@ -724,9 +758,9 @@ const DATA = __DATA__;
   const fnum = (v,dig) => Number.isFinite(v) ? v.toFixed(dig) : '—';
   const fpct = v => Number.isFinite(v) ? v+'%' : '—';
   const cards = [
-    {l:'夏普比率',  v:fnum(m.sharpe,3),        c:'a', big:1},
-    {l:'年化收益',  v:fpct(m.annual_return),    c:m.annual_return>10?'g':'o', big:1},
-    {l:'最大回撤',  v:fpct(m.max_drawdown),     c:'r', big:1},
+    {l:'夏普比率',  v:fnum(m.sharpe,3),        s:Number.isFinite(m.oos_sharpe)?`近6年OOS ${m.oos_sharpe.toFixed(2)}`:'', c:'a', big:1},
+    {l:'年化收益',  v:fpct(m.annual_return),    s:Number.isFinite(m.oos_annual_return)?`近6年OOS ${m.oos_annual_return}% (已扣15bp)`:'', c:m.annual_return>10?'g':'o', big:1},
+    {l:'最大回撤',  v:fpct(m.max_drawdown),     s:`日频${m.max_drawdown_date?'('+m.max_drawdown_date+')':''} · 周频${fpct(m.weekly_max_drawdown)}`, c:'r', big:1},
     {l:'当前回撤',  v:fpct(m.current_drawdown), c:m.current_drawdown<2?'g':(m.current_drawdown<4?'o':'r')},
     {l:'卡尔马',    v:fnum(m.calmar,2),         c:'a'},
     {l:'年化波动',  v:fpct(m.annual_vol),       c:'o'},
@@ -940,7 +974,8 @@ const DATA = __DATA__;
       if (h.weight<0) continue;
       const clr=catClr[h.category];
       const zero = h.weight<0.05;
-      htm += `<tr${zero?' style="color:var(--muted)"':''}><td><span style="color:${zero?'var(--muted)':clr}">${h.category==='进攻'?'⚔️':'🛡️'}</span> ${h.name}</td><td style="font-weight:600">${h.weight.toFixed(1)}%</td><td><div class="hbar">${zero?'':`<div class="hfill" style="width:${h.weight>5?h.weight:5}%;background:${clr}"></div>`}</div></td></tr>`;
+      const d10Tag = (div10 && h.name==='红利低波ETF' && !zero) ? ' <span style="font-size:0.66rem;color:#34d399;border:1px solid rgba(52,211,153,0.4);border-radius:4px;padding:0 4px;">自建10股↓</span>' : '';
+      htm += `<tr${zero?' style="color:var(--muted)"':''}><td><span style="color:${zero?'var(--muted)':clr}">${h.category==='进攻'?'⚔️':'🛡️'}</span> ${h.name}${d10Tag}</td><td style="font-weight:600">${h.weight.toFixed(1)}%</td><td><div class="hbar">${zero?'':`<div class="hfill" style="width:${h.weight>5?h.weight:5}%;background:${clr}"></div>`}</div></td></tr>`;
     }
     htm += '</tbody></table>';
     document.getElementById(tblId).innerHTML = htm;
@@ -967,6 +1002,76 @@ const DATA = __DATA__;
       '<div style="color:var(--muted);font-size:0.85rem;padding:8px 0;">下周目标仓位暂不可用（待信号更新）。</div>';
   }
 
+
+  // Div10 v2.1 实盘十股清单渲染（支持实时修改总资金并按100股整手重算）
+  const d10Panel = document.getElementById('div10-panel');
+  if (d10Panel && div10 && div10.picks && div10.picks.length) {
+    const nextHolds = (hl && hl.next_holdings) ? hl.next_holdings : holdings;
+    const hlObj = (nextHolds || []).find(x => x.name === '红利低波ETF');
+    const hlPct = hlObj ? hlObj.weight : 32.0;
+    const capInput = document.getElementById('div10-cap-input');
+    const renderDiv10 = () => {
+      const totalWan = Math.max(10, Number(capInput.value) || 100);
+      const totalYuan = totalWan * 10000;
+      const sleeveYuan = totalYuan * (hlPct / 100.0);
+      const perStock = sleeveYuan / div10.picks.length;
+      let built = 0;
+      let rows = '';
+      for (const pk of div10.picks) {
+        const px = Number(pk.close) || 0;
+        const lots = (px > 0 && sleeveYuan > 0) ? Math.max(0, Math.round(perStock / (px * 100))) : 0;
+        const shares = lots * 100;
+        const amt = shares * px;
+        built += amt;
+        const totW = totalYuan > 0 ? (amt / totalYuan * 100) : 0;
+        const isHold = pk.action && pk.action.indexOf('保留') >= 0;
+        const actStyle = isHold
+          ? 'color:#34d399;background:rgba(52,211,153,0.14);border:1px solid rgba(52,211,153,0.35);padding:1px 6px;border-radius:4px;font-weight:600;'
+          : 'color:#60a5fa;background:rgba(96,165,250,0.14);border:1px solid rgba(96,165,250,0.35);padding:1px 6px;border-radius:4px;';
+        rows += `<tr>`
+          + `<td>${pk.rank}</td>`
+          + `<td style="font-family:monospace;color:var(--accent)">${pk.ts_code}</td>`
+          + `<td style="font-weight:600">${pk.name}</td>`
+          + `<td style="color:var(--muted)">${pk.industry}</td>`
+          + `<td>¥${px.toFixed(2)}</td>`
+          + `<td style="font-weight:700;color:var(--text)">${shares.toLocaleString()}股 <span style="color:var(--muted);font-weight:400">(${lots}手)</span></td>`
+          + `<td style="font-weight:600">¥${Math.round(amt).toLocaleString()} <span style="color:var(--muted);font-weight:400">(${totW.toFixed(1)}%)</span></td>`
+          + `<td>${Number(pk.pe).toFixed(1)}x</td>`
+          + `<td class="g">${Number(pk.dv).toFixed(2)}%</td>`
+          + `<td>${Number(pk.roe3).toFixed(1)}%</td>`
+          + `<td>${Number(pk.vol240).toFixed(1)}%</td>`
+          + `<td class="o">${Number(pk.mdd_1y).toFixed(1)}%</td>`
+          + `<td><span style="${actStyle}">${pk.action || '买入'}</span></td>`
+          + `</tr>`;
+      }
+      const cashLeft = Math.max(0, sleeveYuan - built);
+      const asOfFmt = div10.as_of && div10.as_of.length === 8
+        ? `${div10.as_of.slice(0,4)}-${div10.as_of.slice(4,6)}-${div10.as_of.slice(6,8)}`
+        : (div10.as_of || '');
+      document.getElementById('div10-summary').innerHTML =
+        `基准日 <strong style="color:var(--text)">${asOfFmt}</strong> · `
+        + `对应上方 <strong style="color:#34d399">红利低波ETF (${hlPct.toFixed(1)}%)</strong> 仓位（不再购买 512890，改为下方 10 只排雷个股）· `
+        + `按总资金 <strong style="color:var(--accent)">¥${totalYuan.toLocaleString()}</strong> 计算：股票腿预算 <strong style="color:var(--text)">¥${Math.round(sleeveYuan).toLocaleString()}</strong>，`
+        + `100股整手实际建仓 <strong style="color:#34d399">¥${Math.round(built).toLocaleString()}</strong>（零头留现金 ¥${Math.round(cashLeft).toLocaleString()}）。`;
+      document.getElementById('div10-table').innerHTML =
+        `<table class="st"><thead><tr>`
+        + `<th>#</th><th>代码</th><th>名称</th><th>申万行业</th><th>参考价</th>`
+        + `<th>目标股数(整手)</th><th>预计金额(占总仓)</th><th>PE</th><th>股息率</th>`
+        + `<th>3Y ROE</th><th>年化波动</th><th>1Y最大回撤</th><th>操作</th>`
+        + `</tr></thead><tbody>${rows}</tbody></table>`;
+      const lvls = (div10.gear_levels || [32, 16, 0]).map(x => x + '%').join(' / ');
+      document.getElementById('div10-guide').innerHTML =
+        `<strong style="color:var(--text)">🛒 怎么买 & 什么时候调（极简实盘规则）：</strong><br>`
+        + `1. <b>其余 4 只买场内 ETF</b>：纳指ETF (<code>513100</code>，交易前核对实时溢价)、黄金ETF (<code>518880</code>)、国债ETF (<code>511010</code>)、货基/短融ETF (<code>511880</code> / <code>511360</code>) 按上方百分比买入。<br>`
+        + `2. <b>红利低波腿买这 10 只股票</b>：按上表「目标股数」在调仓日（周一开盘或尾盘）分笔限价买满 <b>100 股整手</b>，单只约占总资金 <b>${(hlPct/10).toFixed(1)}%</b>（已有持仓如江阴银行在 Top-20 缓冲内直接保留，避免来回印花税）。<br>`
+        + `3. <b>何时换股</b>：仅每年 <b>4 月底、10 月底</b> 财报季结束后换股一次（一年 2 次），平时不追涨杀跌、不换个股名单。<br>`
+        + `4. <b>何时加减仓</b>：仅当上方红利低波宏观三档阶梯（<b>${lvls}</b>，死区 ±${div10.deadband || 11}%，紧急清仓 ≤${div10.emergency_exit || 5}%）发生<b>跳档</b>时（历史年均仅 <b>2.4 次</b>），对 10 只股票同比例减半或清仓/买回，释放资金按上方比例转入国债/货基 ETF。<br>5. <b>红利税优化（重要）</b>：A 股分红后持股 ≤1 月卖补税 20%、1 月~1 年卖补税 10%、满 1 年免税（FIFO 先进先出）。若触发 32%→16% 减半，<b>优先卖出「持股已满 1 年」或「当年尚未除权」的个股</b>；即便最坏按 10% 计税，单次减半税负约 ¥660（占 100 万仅 0.066%），远低于买 ETF 每年固定 0.60% 管理托管费（¥1,920/年）。`;
+    };
+    capInput.addEventListener('input', renderDiv10);
+    renderDiv10();
+  } else if (d10Panel) {
+    d10Panel.remove();
+  }
 
   // Annual
   const endD = endDate ? new Date(endDate+'T00:00:00') : null;

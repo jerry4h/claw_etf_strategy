@@ -83,6 +83,7 @@ GIT_PATHS = [
     'data/all_etfs_daily_nav.csv',
     'data/hybrid_weekly_div10v21.csv',
     'data/hybrid_daily_div10v21.csv',
+    'data/div10_v21_live.json',
     'data/premium_513100SH.csv',
     'data/experiments/tushare_cache',
     'index.html',
@@ -411,6 +412,13 @@ def step2d_sync_hybrid_div10():
         dt_days = (d_hyb.index - d_hyb.index[0]).days.to_numpy(dtype=float)
         d_hyb['货基ETF'] = (1.0 + 0.022) ** (dt_days / 365.25)
         d_hyb.reset_index().to_csv(HYBRID_DAILY_FILE, index=False)
+    _div10_cli = Path('/home/ubuntu/personal_div10/run_div10_etf.py')
+    _div10_py = Path('/home/ubuntu/ashare_qdlv20/.venv/bin/python')
+    if _div10_cli.exists() and _div10_py.exists():
+        try:
+            run_cmd([str(_div10_py), str(_div10_cli), '--capital', '320000', '--export-json', str(DATA_DIR / 'div10_v21_live.json')], echo=False, timeout=120)
+        except Exception:
+            pass
     return added_w, f'v4.8 混合净值同步至 {w_hyb.index.max():%Y-%m-%d} (新增 {added_w} 周)'
 
 
