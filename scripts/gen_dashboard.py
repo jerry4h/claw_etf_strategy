@@ -702,7 +702,8 @@ body {font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,'Noto Sans 
              style="width:74px;background:rgba(11,17,33,0.9);color:var(--accent);border:1px solid var(--border);border-radius:6px;padding:3px 8px;font-weight:700;font-size:0.8rem;">
     </span>
   </h2>
-  <div id="div10-summary" style="font-size:0.78rem;color:var(--muted);margin-bottom:12px;line-height:1.6;"></div>
+  <div id="div10-summary" style="font-size:0.78rem;color:var(--muted);margin-bottom:10px;line-height:1.6;"></div>
+  <div id="div10-warn" style="margin-bottom:12px;"></div>
   <div class="table-wrap" id="div10-table"></div>
   <div id="div10-guide" style="margin-top:14px;padding:12px 14px;background:rgba(11,17,33,0.65);border:1px solid var(--border);border-radius:8px;font-size:0.76rem;color:var(--muted);line-height:1.75;"></div>
 </div>
@@ -1010,49 +1011,151 @@ const DATA = __DATA__;
     const hlObj = (nextHolds || []).find(x => x.name === '红利低波ETF');
     const hlPct = hlObj ? hlObj.weight : 32.0;
     const capInput = document.getElementById('div10-cap-input');
+    const estBuyFee = amt => (amt > 0 ? Math.max(5, amt * 0.0005) : 0); // 保守按万5且最低5元/笔预留买入手续费
+    const allocateBudgetSafeLots = (picks, budget) => {
+      const n = picks.length;
+      const lotCosts = picks.map(pk => (Number(pk.close) || 0) * 100);
+      const lots = new Array(n).fill(0);
+      if (n === 0 || budget <= 0) return { lots, built: 0, totalFee: 0 };
+      const calcTotals = arr => {
+        let b = 0, f = 0;
+        for (let i = 0; i < n; i++) {
+          const a = arr[i] * lotCosts[i];
+          b += a;
+          f += estBuyFee(a);
+        }
+        return { built: b, totalFee: f };
+      };
+      // 第一步：向下取整保证严格不超单只等权目标
+      const perStock = budget / n;
+      for (let i = 0; i < n; i++) {
+        if (lotCosts[i] > 0) lots[i] = Math.floor(perStock / lotCosts[i]);
+      }
+      // 极端小额兜底：若取整后连手续费也超出预算，则从最贵单手起逐手减仓至严格 <= budget
+      let tot = calcTotals(lots);
+      while (tot.built + tot.totalFee > budget + 1e-6) {
+        let dropIdx = -1, maxAmt = -1;
+        for (let i = 0; i < n; i++) {
+          const a = lots[i] * lotCosts[i];
+          if (lots[i] > 0 && a > maxAmt) { maxAmt = a; dropIdx = i; }
+        }
+        if (dropIdx < 0) break;
+        lots[dropIdx] -= 1;
+        tot = calcTotals(lots);
+      }
+      // 第二步：贪心补仓——严格保证 built + totalFee <= budget（绝不超总预算）
+      // 优先让 0 手标的至少买到 1 手（在预算允许内），其次把缺口最大的低配标的补齐至最接近等权目标
+      while (true) {
+        let bestIdx = -1, bestScore = -1e18;
+        const hasZero = lots.some((l, i) => l === 0 && lotCosts[i] > 0);
+        for (let i = 0; i < n; i++) {
+          const lc = lotCosts[i];
+          if (lc <= 0) continue;
+          const curAmt = lots[i] * lc;
+          const nextAmt = curAmt + lc;
+          const nextBuilt = tot.built + lc;
+          const nextFee = tot.totalFee - estBuyFee(curAmt) + estBuyFee(nextAmt);
+          if (nextBuilt + nextFee > budget + 1e-6) continue;
+          // 所有标的都已有持仓时，仅在 +1 手让仓位更接近等权目标才补仓（防止把预算硬塞给高价股导致偏斜）
+          if (!hasZero && Math.abs(nextAmt - perStock) >= Math.abs(curAmt - perStock)) continue;
+          const gap = perStock - curAmt;
+          // 尚未建仓(0手)的标的优先覆盖，其内部按更接近等权目标/价格优先
+          const score = (lots[i] === 0 ? 1e9 : 0) + gap;
+          if (score > bestScore) { bestScore = score; bestIdx = i; }
+        }
+        if (bestIdx < 0) break;
+        lots[bestIdx] += 1;
+        tot = calcTotals(lots);
+      }
+      return { lots, built: tot.built, totalFee: tot.totalFee };
+    };
     const renderDiv10 = () => {
-      const totalWan = Math.max(10, Number(capInput.value) || 100);
+      const rawVal = Number(capInput.value);
+      const totalWan = (Number.isFinite(rawVal) && rawVal > 0) ? rawVal : 100;
       const totalYuan = totalWan * 10000;
       const sleeveYuan = totalYuan * (hlPct / 100.0);
       const perStock = sleeveYuan / div10.picks.length;
-      let built = 0;
+      const { lots: lotArr, built, totalFee } = allocateBudgetSafeLots(div10.picks, sleeveYuan);
       let rows = '';
-      for (const pk of div10.picks) {
+      let unbought = [];
+      let unboughtNeed = 0;
+      let skewed = [];
+      let minAllOneLot = 0;
+      let maxLotCost = 0;
+      for (let idx = 0; idx < div10.picks.length; idx++) {
+        const pk = div10.picks[idx];
         const px = Number(pk.close) || 0;
-        const lots = (px > 0 && sleeveYuan > 0) ? Math.max(0, Math.round(perStock / (px * 100))) : 0;
+        const lc = px * 100;
+        if (lc > 0) {
+          minAllOneLot += lc + estBuyFee(lc);
+          if (lc > maxLotCost) maxLotCost = lc;
+        }
+        const lots = lotArr[idx];
         const shares = lots * 100;
         const amt = shares * px;
-        built += amt;
         const totW = totalYuan > 0 ? (amt / totalYuan * 100) : 0;
+        const sleeveW = built > 0 ? (amt / built * 100) : 0;
+        if (sleeveYuan > 0 && lots === 0) { unbought.push(`${pk.name}(1手¥${Math.round(lc).toLocaleString()})`); unboughtNeed += lc + estBuyFee(lc); }
+        else if (perStock > 0 && amt > perStock * 1.5) skewed.push(`${pk.name}(占股票腿${sleeveW.toFixed(0)}%)`);
         const isHold = pk.action && pk.action.indexOf('保留') >= 0;
-        const actStyle = isHold
-          ? 'color:#34d399;background:rgba(52,211,153,0.14);border:1px solid rgba(52,211,153,0.35);padding:1px 6px;border-radius:4px;font-weight:600;'
-          : 'color:#60a5fa;background:rgba(96,165,250,0.14);border:1px solid rgba(96,165,250,0.35);padding:1px 6px;border-radius:4px;';
-        rows += `<tr>`
+        const actLabel = (sleeveYuan > 0 && lots === 0) ? '预算不足' : (pk.action || '买入');
+        const actStyle = (sleeveYuan > 0 && lots === 0)
+          ? 'color:#f87171;background:rgba(248,113,113,0.14);border:1px solid rgba(248,113,113,0.35);padding:1px 6px;border-radius:4px;font-weight:600;'
+          : (isHold
+            ? 'color:#34d399;background:rgba(52,211,153,0.14);border:1px solid rgba(52,211,153,0.35);padding:1px 6px;border-radius:4px;font-weight:600;'
+            : 'color:#60a5fa;background:rgba(96,165,250,0.14);border:1px solid rgba(96,165,250,0.35);padding:1px 6px;border-radius:4px;');
+        rows += `<tr${lots===0&&sleeveYuan>0?' style="opacity:0.65"':''}>`
           + `<td>${pk.rank}</td>`
           + `<td style="font-family:monospace;color:var(--accent)">${pk.ts_code}</td>`
           + `<td style="font-weight:600">${pk.name}</td>`
           + `<td style="color:var(--muted)">${pk.industry}</td>`
           + `<td>¥${px.toFixed(2)}</td>`
-          + `<td style="font-weight:700;color:var(--text)">${shares.toLocaleString()}股 <span style="color:var(--muted);font-weight:400">(${lots}手)</span></td>`
+          + `<td style="font-weight:700;color:${lots===0&&sleeveYuan>0?'#f87171':'var(--text)'}">${shares.toLocaleString()}股 <span style="color:var(--muted);font-weight:400">(${lots}手)</span></td>`
           + `<td style="font-weight:600">¥${Math.round(amt).toLocaleString()} <span style="color:var(--muted);font-weight:400">(${totW.toFixed(1)}%)</span></td>`
           + `<td>${Number(pk.pe).toFixed(1)}x</td>`
           + `<td class="g">${Number(pk.dv).toFixed(2)}%</td>`
           + `<td>${Number(pk.roe3).toFixed(1)}%</td>`
           + `<td>${Number(pk.vol240).toFixed(1)}%</td>`
           + `<td class="o">${Number(pk.mdd_1y).toFixed(1)}%</td>`
-          + `<td><span style="${actStyle}">${pk.action || '买入'}</span></td>`
+          + `<td><span style="${actStyle}">${actLabel}</span></td>`
           + `</tr>`;
       }
-      const cashLeft = Math.max(0, sleeveYuan - built);
+      const totalNeed = built + totalFee;
+      const netRem = sleeveYuan - totalNeed; // 绝不吞负号，真实展示余钱或超支缺口
+      const remHtml = netRem >= -0.01
+        ? `剩余现金 <strong style="color:var(--text)">¥${Math.round(Math.max(0, netRem)).toLocaleString()}</strong>`
+        : `<strong style="color:#f87171">超支缺口 -¥${Math.round(Math.abs(netRem)).toLocaleString()}</strong>`;
       const asOfFmt = div10.as_of && div10.as_of.length === 8
         ? `${div10.as_of.slice(0,4)}-${div10.as_of.slice(4,6)}-${div10.as_of.slice(6,8)}`
         : (div10.as_of || '');
       document.getElementById('div10-summary').innerHTML =
         `基准日 <strong style="color:var(--text)">${asOfFmt}</strong> · `
-        + `对应上方 <strong style="color:#34d399">红利低波ETF (${hlPct.toFixed(1)}%)</strong> 仓位（不再购买 512890，改为下方 10 只排雷个股）· `
-        + `按总资金 <strong style="color:var(--accent)">¥${totalYuan.toLocaleString()}</strong> 计算：股票腿预算 <strong style="color:var(--text)">¥${Math.round(sleeveYuan).toLocaleString()}</strong>，`
-        + `100股整手实际建仓 <strong style="color:#34d399">¥${Math.round(built).toLocaleString()}</strong>（零头留现金 ¥${Math.round(cashLeft).toLocaleString()}）。`;
+        + `对应上方 <strong style="color:#34d399">红利低波ETF (${hlPct.toFixed(1)}%)</strong> 仓位（严格按总预算封顶，不超支）· `
+        + `按总资金 <strong style="color:var(--accent)">¥${Math.round(totalYuan).toLocaleString()}</strong> 计算：`
+        + `股票腿预算 <strong style="color:var(--text)">¥${Math.round(sleeveYuan).toLocaleString()}</strong>，`
+        + `整手建仓 <strong style="color:#34d399">¥${Math.round(built).toLocaleString()}</strong> + 预估买入费 <strong style="color:var(--muted)">¥${Math.round(totalFee).toLocaleString()}</strong>`
+        + ` = <strong style="color:var(--text)">¥${Math.round(totalNeed).toLocaleString()}</strong>（${remHtml}）。`;
+      const warnEl = document.getElementById('div10-warn');
+      const balSleeveMin = (maxLotCost / 1.4) * div10.picks.length;
+      const balTotalWan = hlPct > 0 ? Math.ceil(balSleeveMin / (hlPct / 100.0) / 10000) : 0;
+      const addUnboughtGap = Math.max(0, unboughtNeed - Math.max(0, netRem));
+      const balGap = Math.max(0, balSleeveMin - sleeveYuan);
+      if (unbought.length > 0) {
+        warnEl.innerHTML = `<div style="padding:10px 12px;border-radius:8px;background:rgba(248,113,113,0.10);border:1px solid rgba(248,113,113,0.38);color:#fca5a5;font-size:0.76rem;line-height:1.65;">`
+          + `⚠️ <b>小资金缺口提示（已按总预算硬封顶，零超支）</b>：当前按等权整手分配后尚余 ¥${Math.round(Math.max(0, netRem)).toLocaleString()}，`
+          + `仍有 <b>${unbought.length} 只</b> 无法买入（${unbought.join('、')}），补齐未买标的至少还差 <b>¥${Math.ceil(addUnboughtGap).toLocaleString()}</b>`
+          + `（含预估费）；如需均衡买齐全部 10 股，建议股票腿预算 ≥ <b>¥${Math.ceil(balSleeveMin).toLocaleString()}</b>`
+          + `（对应 ${hlPct.toFixed(0)}% 档位总资金 ≥ <b>${balTotalWan} 万元</b>，均衡缺口 <b>¥${Math.ceil(balGap).toLocaleString()}</b>），否则小资金可直接买场内红利低波 ETF（512890）。`
+          + `</div>`;
+      } else if (skewed.length > 0) {
+        warnEl.innerHTML = `<div style="padding:10px 12px;border-radius:8px;background:rgba(251,146,60,0.10);border:1px solid rgba(251,146,60,0.38);color:#fdba74;font-size:0.76rem;line-height:1.65;">`
+          + `⚠️ <b>小资金整手偏离提醒（总金额已严格封顶，零超支）</b>：当前虽可买齐 10 股各 1 手（剩余现金 ¥${Math.round(Math.max(0, netRem)).toLocaleString()}），`
+          + `但因高价股 1 手起步金额较高，${skewed.join('、')} 权重显著偏离等权（10%）；`
+          + `如需 10 股均衡建仓（单股偏离 ≤1.4x），建议股票腿预算 ≥ <b>¥${Math.ceil(balSleeveMin).toLocaleString()}</b>（对应 ${hlPct.toFixed(0)}% 档位总资金 ≥ <b>${balTotalWan} 万元</b>，资金缺口约 <b>¥${Math.ceil(Math.max(0, balSleeveMin - sleeveYuan)).toLocaleString()}</b>），否则小资金可直接买红利低波 ETF（512890）。`
+          + `</div>`;
+      } else {
+        warnEl.innerHTML = '';
+      }
       document.getElementById('div10-table').innerHTML =
         `<table class="st"><thead><tr>`
         + `<th>#</th><th>代码</th><th>名称</th><th>申万行业</th><th>参考价</th>`

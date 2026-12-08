@@ -2,7 +2,7 @@
   "meta": {
     "strategy": "虾池ETF轮动 v4.8 生产版 — 6-ETF 短融债压路由 + Div10 v2.1 三档阶梯 + 513100 溢价路由",
     "version": "4.8",
-    "generated_at": "2026-12-08 08:44 (UTC+8)",
+    "generated_at": "2026-12-08 12:39 (UTC+8)",
     "data_range": "2013-08-30 ~ 2026-12-04",
     "data_as_of": "2026-12-04",
     "data_source": "Tushare",
