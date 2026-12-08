@@ -1,5 +1,5 @@
 strategy:
-  name: 虾池ETF轮动 v4.8 生产版 — 6-ETF 短融债压路由 + Div10 v2.1 三档阶梯 + 513100 溢价路由
+  name: 虾池ETF轮动 v4.8 生产版 — 6-ETF 短融债压路由 + Div10 v2.2(宁缺毋滥≤15%) 三档阶梯 + 513100 溢价路由
   version: '4.8'
   note: v4.8 生产版（100万混合生产架构，9项对抗认证 + 官方未修改 evaluate_full 全部硬门禁 PASS）：(1) 6-ETF 货基/短融ETF压舱石 + bond_stress_router (shift=0.60) 补齐股债双杀盲区；(2) hongli_gear 三档大阶梯 [32%, 16%, 0%] (±11%死区 + <=5%紧急清仓直通 + 15bp股票换仓摩擦)，配合自建 Personal-DivLowVol-10 v2.1 (双正增长+防大坑+20%抗PE膨胀，半年调仓)，将股票宏观换档降至 2.4 次/年；(3) 延续 513100 QDII T-2 阶梯溢价路由与 offensive_blend 防御。
 scoring:
@@ -84,8 +84,8 @@ pvd_factor:
   vol_pct_high: 0.75
   gate_mode: legacy
 data:
-  nav_path: data/hybrid_weekly_div10v21.csv
-  daily_nav_path: data/hybrid_daily_div10v21.csv
+  nav_path: data/hybrid_weekly_div10v22.csv
+  daily_nav_path: data/hybrid_daily_div10v22.csv
   pe_path: data/300etf_pe_percentile_weekly.csv
   start_date: 2013-05-17
   end_date: null

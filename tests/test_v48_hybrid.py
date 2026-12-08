@@ -38,8 +38,8 @@ def test_v48_config_loads_all_fields():
     assert cfg.hongli_gear_extra_fee == pytest.approx(0.0015)
     assert cfg.qdii_premium_enabled is True
     assert cfg.qdii_premium_lag_days == 2
-    assert cfg.nav_path == "data/hybrid_weekly_div10v21.csv"
-    assert cfg.daily_nav_path == "data/hybrid_daily_div10v21.csv"
+    assert cfg.nav_path == "data/hybrid_weekly_div10v22.csv"
+    assert cfg.daily_nav_path == "data/hybrid_daily_div10v22.csv"
 
 
 def test_apply_hongli_gear_deadband_emergency_exit_and_conservation():
@@ -167,3 +167,25 @@ def test_v47_backwards_compatibility():
     assert res7.metrics["sharpe_ratio"] > 1.50
     assert res7.metrics["max_drawdown"] < 0.08
     assert "weight_货基ETF" not in res7.nav_series.columns
+
+
+def test_v48_v22_metrics_and_true_daily_mdd():
+    cfg = load_config(PROJECT / "config/strategy_v4_8.yaml")
+    res = run_backtest(cfg)
+    assert res.metrics["sharpe_ratio"] >= 1.60
+    assert res.metrics["daily_max_drawdown"] <= 0.065
+
+
+def test_v48_weekly_refresh_anti_flatline(tmp_path, monkeypatch, capsys):
+    import weekly_refresh as wr
+    # Build a synthetic stale/flatlined HYBRID_WEEKLY_FILE while live JSON holds >0 stocks
+    nav = pd.read_csv(PROJECT / "data/hybrid_weekly_div10v22.csv")
+    flat = nav.copy()
+    flat.loc[flat.index[-5:], "红利低波ETF"] = float(flat.loc[flat.index[-5], "红利低波ETF"])
+    fp = tmp_path / "flat_hybrid.csv"
+    flat.to_csv(fp, index=False)
+    monkeypatch.setattr(wr, "HYBRID_WEEKLY_FILE", fp)
+    with pytest.raises(wr.StepError) as exc:
+        wr.step3_validate(pd.Timestamp(nav["日期"].iloc[-2]), {})
+    assert exc.value.exit_code == wr.EXIT_VALIDATE
+    assert "零波动" in capsys.readouterr().out

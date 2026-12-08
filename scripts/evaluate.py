@@ -116,7 +116,11 @@ def evaluate_full(cfg, d_max=0.12, seeds=(11, 22, 33, 44, 55, 66, 77), include_c
     bootstrap_info = None
     if getattr(cfg, 'pvd_enabled', False):
         _rj = _load("rj", "scripts/robustness_joint.py")
-        real_rets, real_dates, first_nav = _rj.prepare_real_data()
+        _ev_nav = getattr(cfg, "nav_path", None)
+        if _ev_nav:
+            _ev_nav = Path(_ev_nav) if Path(_ev_nav).is_absolute() else (PROJ / _ev_nav)
+            _ev_nav = _ev_nav if _ev_nav.exists() else None
+        real_rets, real_dates, first_nav = _rj.prepare_real_data(csv_path=_ev_nav)
         base_m = _rj.eval_on_real(cfg, real_rets, real_dates, first_nav, "base")
         rows, _ = _rj.run_test2(cfg, real_rets, real_dates, first_nav,
                                 n_paths=200, block_len=13, seed_base=7700)

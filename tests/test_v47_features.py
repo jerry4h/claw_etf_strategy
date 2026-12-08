@@ -59,7 +59,7 @@ def test_v47_6etf_cash_and_bond_stress_router():
 
     # (1) 真实 6-ETF 数据回测
     _p6 = Path("data/experiments/v4_7_fullday/all_etfs_nav_6etf.csv")
-    res_real = run_backtest(c6, data_path=str(_p6) if _p6.exists() else "data/hybrid_weekly_div10v21.csv")
+    res_real = run_backtest(c6, data_path=str(_p6) if _p6.exists() else "data/hybrid_weekly_div10v22.csv")
     assert res_real.metrics["sharpe_ratio"] > 1.0
     assert "货基ETF" in res_real.nav_series.columns or len(res_real.weekly_records) > 600
 

@@ -128,9 +128,9 @@ def perturb_joint(base_cfg, deltas_map):
     return cfg, applied
 
 
-def prepare_real_data():
+def prepare_real_data(csv_path=None):
     """加载真实周收益, 返回 (real_returns[T-1,K], real_dates[T], first_nav[K])"""
-    nav = load_nav_data(dm.REAL_CSV)
+    nav = load_nav_data(csv_path or dm.REAL_CSV)
     wk = resample_weekly(nav)
     w_rets = wk.pct_change().dropna()
     return w_rets.values, wk.index, wk.iloc[0].values

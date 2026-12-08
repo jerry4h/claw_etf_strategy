@@ -524,7 +524,7 @@ def fmt_alloc(alloc, amount=1000000):
     for e in ordered:
         w = alloc.get(e, 0)
         if w > 0.001:
-            tag = " [自建Div10 v2.1十股]" if (e == '红利低波ETF' and getattr(cfg, 'hongli_gear_enabled', False)) else ""
+            tag = " [自建Div10 v2.2宁缺毋滥≤15%]" if (e == '红利低波ETF' and getattr(cfg, 'hongli_gear_enabled', False)) else ""
             lines.append(f"  {e:<10s} {w*100:>5.1f}%  ~ {w*amount:>9,.0f}元{tag}")
     lines.append(f"  {'合计':<10s} {sum(alloc.values())*100:>5.1f}%  ~ {sum(alloc.values())*amount:>9,.0f}元")
     return '\n'.join(lines)
@@ -786,8 +786,11 @@ def main():
         _hl_amt = _hl_w * a.amount
         _lvls = "/".join(f"{x*100:.0f}%" for x in cfg.hongli_gear_levels)
         print(f"\n  [v4.8 Div10 三档阶梯] 档位={_lvls} (死区±{cfg.hongli_gear_deadband*100:.0f}%, 紧急清仓<={cfg.hongli_gear_emergency_exit*100:.0f}%)")
-        print(f"  → 本周目标档位: {_hl_w*100:.0f}% (~¥{_hl_amt:,.0f}) | 如需生成/核对 10 只排雷个股手数:")
-        print(f"    /home/ubuntu/ashare_qdlv20/.venv/bin/python /home/ubuntu/personal_div10/run_div10_etf.py --capital {int(round(_hl_amt))}")
+        if _hl_amt >= 1000:
+            print(f"  → 本周目标档位: {_hl_w*100:.0f}% (~¥{_hl_amt:,.0f}) | 如需生成/核对 Div10 v2.2 排雷个股手数:")
+            print(f"    /home/ubuntu/ashare_qdlv20/.venv/bin/python /home/ubuntu/personal_div10/run_div10_etf.py --capital {int(round(_hl_amt))}")
+        else:
+            print(f"  → 本周目标档位: 0% (空仓避险) | 无需买入个股，红利低波腿资金全部停泊短融/货基 ETF")
 
     if prev_al:
         _, cur_mc = should_rebalance(alloc, prev_al)

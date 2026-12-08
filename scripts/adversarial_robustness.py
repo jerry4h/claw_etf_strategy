@@ -371,6 +371,8 @@ def robustness_score(cfg, seeds=(11, 22, 33), include_corr_scenarios=False):
     - by_mechanism   : 按主控机制分组的分维门禁(不同鲁棒方向由不同机制控制)
     - scenarios{...} : 逐情景明细(strategy/ew_rebal/beats_ew + maxdd/annual)
     """
+    # 参数化 CCC-GARCH 压力测试固定校准在平稳 5-ETF 市场基准流形上（避免含空仓现金段的混合净值触发单态 GARCH α+β=0.995 非平稳畸变）；
+    # 非参数 200 路径 Block Bootstrap (evaluate.py Test 2) 则直接校准在 cfg.nav_path 真实混合净值上。
     nav, wk, w_rets = dm.load_real()
     mu, A, Sigma, nu, resid, coords = dm.fit_var_t(w_rets)
     gp, R = fit_garch(resid)

@@ -58,8 +58,8 @@ AX_LABEL = {
 # ======================================================================
 # 1. 真实数据 & VAR(1)+t 拟合
 # ======================================================================
-def load_real():
-    nav = load_nav_data(REAL_CSV)
+def load_real(csv_path=None):
+    nav = load_nav_data(csv_path or REAL_CSV)
     wk = resample_weekly(nav, anchor="W-MON").dropna()
     w_rets = wk.pct_change().dropna().values
     return nav, wk, w_rets
