@@ -675,17 +675,24 @@ body {font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,'Noto Sans 
     </div>
   </div>
   <div class="panel">
-    <h2>🎯 策略持仓</h2>
+    <h2 style="display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:8px;">
+      <span>🎯 策略持仓</span>
+      <span style="display:inline-flex;align-items:center;gap:6px;text-transform:none;letter-spacing:0;font-size:0.76rem;color:var(--text);">
+        总资金(万元):
+        <input id="hold-cap-input" type="number" min="1" max="50000" step="10" value="100"
+               style="width:74px;background:rgba(11,17,33,0.9);color:var(--accent);border:1px solid var(--border);border-radius:6px;padding:3px 8px;font-weight:700;font-size:0.8rem;">
+      </span>
+    </h2>
     <div id="holdings-grid" style="display:grid;grid-template-columns:repeat(auto-fit,minmax(280px,1fr));gap:18px;">
       <div>
         <div id="hold-this-hd" style="font-size:0.9rem;font-weight:600;margin-bottom:8px;"></div>
-        <div id="holdings-this"></div>
-        <div id="offdef-this" style="margin-top:10px;font-size:0.85rem;display:flex;gap:16px;"></div>
+        <div class="table-wrap" id="holdings-this"></div>
+        <div id="offdef-this" style="margin-top:10px;font-size:0.85rem;display:flex;flex-wrap:wrap;gap:8px 16px;"></div>
       </div>
       <div>
         <div id="hold-next-hd" style="font-size:0.9rem;font-weight:600;margin-bottom:8px;"></div>
-        <div id="holdings-next"></div>
-        <div id="offdef-next" style="margin-top:10px;font-size:0.85rem;display:flex;gap:16px;"></div>
+        <div class="table-wrap" id="holdings-next"></div>
+        <div id="offdef-next" style="margin-top:10px;font-size:0.85rem;display:flex;flex-wrap:wrap;gap:8px 16px;"></div>
       </div>
     </div>
     <div id="hold-note" style="margin-top:12px;font-size:0.76rem;color:var(--muted);line-height:1.6;"></div>
@@ -697,7 +704,7 @@ body {font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,'Noto Sans 
     <span>📋 自建红利低波组合 (Div10 v2.2 · 严格筛选/单股≤15%) · 实盘买入清单与操作说明</span>
     <span style="display:inline-flex;align-items:center;gap:6px;text-transform:none;letter-spacing:0;font-size:0.76rem;color:var(--text);">
       总资金(万元):
-      <input id="div10-cap-input" type="number" min="10" max="5000" step="10" value="100"
+      <input id="div10-cap-input" type="number" min="1" max="50000" step="10" value="100"
              style="width:74px;background:rgba(11,17,33,0.9);color:var(--accent);border:1px solid var(--border);border-radius:6px;padding:3px 8px;font-weight:700;font-size:0.8rem;">
     </span>
   </h2>
@@ -966,47 +973,100 @@ const DATA = __DATA__;
     renderRange();
   } else if (rs) rs.style.display = 'none';
 
-  // Holdings
+  // Holdings (含按总资金实时换算目标金额，并与下方自建组合输入框双向同步)
   const catClr = {'进攻':'#f59e0b','防御':'#60a5fa'};
-  const renderHoldings = (holds, tblId, sumId) => {
-    let htm = '<table class="ht"><thead><tr><th>ETF</th><th>仓位</th><th></th></tr></thead><tbody>';
-    for (const h of holds) {
-      if (h.weight<0) continue;
-      const clr=catClr[h.category];
-      const zero = h.weight<0.05;
+  const holdCapInput = document.getElementById('hold-cap-input');
+  let _syncDiv10Fn = null;
+  const getHoldTotalYuan = () => {
+    const raw = holdCapInput ? Number(holdCapInput.value) : 100;
+    const wan = (Number.isFinite(raw) && raw > 0) ? raw : 100;
+    return wan * 10000;
+  };
+  const renderHoldings = (holds, tblId, sumId, totalYuan) => {
+    const valid = holds.filter(h => h.weight >= 0);
+    const targetTot = Math.round(totalYuan);
+    const amts = valid.map(h => (h.weight < 0.05 ? 0 : Math.round(targetTot * h.weight / 100.0)));
+    // 若权重一位小数四舍五入导致金额合计与总资金差几百/几元，由最大非红利仓位吸收尾差，保证合计严格等于总资金且红利组合预算不变
+    const diff = targetTot - amts.reduce((s, a) => s + a, 0);
+    if (diff !== 0 && valid.length > 0) {
+      let adjIdx = -1, bestW = -1;
+      for (let i = 0; i < valid.length; i++) {
+        if (valid[i].weight >= 0.05 && valid[i].name !== '红利低波ETF' && valid[i].weight > bestW) {
+          bestW = valid[i].weight; adjIdx = i;
+        }
+      }
+      if (adjIdx < 0) {
+        for (let i = 0; i < valid.length; i++) {
+          if (valid[i].weight > bestW) { bestW = valid[i].weight; adjIdx = i; }
+        }
+      }
+      if (adjIdx >= 0 && amts[adjIdx] + diff >= 0) amts[adjIdx] += diff;
+    }
+    let htm = '<table class="ht"><thead><tr><th>ETF</th><th style="text-align:right">仓位</th><th style="text-align:right">目标金额</th><th></th></tr></thead><tbody>';
+    let offAmt = 0, defAmt = 0;
+    for (let i = 0; i < valid.length; i++) {
+      const h = valid[i];
+      const clr = catClr[h.category];
+      const zero = h.weight < 0.05;
+      const amt = amts[i];
+      if (h.category === '进攻') offAmt += amt; else defAmt += amt;
       const _cp = (div10 && Number(div10.cash_park_pct) > 0.5) ? ` · 含${Number(div10.cash_park_pct).toFixed(0)}%短融` : '';
       const d10Tag = (div10 && h.name==='红利低波ETF' && !zero) ? ` <span style="font-size:0.66rem;color:#34d399;border:1px solid rgba(52,211,153,0.4);border-radius:4px;padding:0 4px;">自建组合↓${_cp}</span>` : '';
-      htm += `<tr${zero?' style="color:var(--muted)"':''}><td><span style="color:${zero?'var(--muted)':clr}">${h.category==='进攻'?'⚔️':'🛡️'}</span> ${h.name}${d10Tag}</td><td style="font-weight:600">${h.weight.toFixed(1)}%</td><td><div class="hbar">${zero?'':`<div class="hfill" style="width:${h.weight>5?h.weight:5}%;background:${clr}"></div>`}</div></td></tr>`;
+      htm += `<tr${zero?' style="color:var(--muted)"':''}>`
+        + `<td style="white-space:nowrap"><span style="color:${zero?'var(--muted)':clr}">${h.category==='进攻'?'⚔️':'🛡️'}</span> ${h.name}${d10Tag}</td>`
+        + `<td style="font-weight:600;text-align:right;white-space:nowrap;font-variant-numeric:tabular-nums">${h.weight.toFixed(1)}%</td>`
+        + `<td style="font-weight:${zero?'400':'600'};color:${zero?'var(--muted)':'var(--text)'};text-align:right;white-space:nowrap;font-variant-numeric:tabular-nums">¥${amt.toLocaleString()}</td>`
+        + `<td><div class="hbar">${zero?'':`<div class="hfill" style="width:${h.weight>5?h.weight:5}%;background:${clr}"></div>`}</div></td>`
+        + `</tr>`;
     }
+    const sumAmt = amts.reduce((s, a) => s + a, 0);
+    htm += `<tr style="border-top:1px solid var(--border);font-weight:700;color:var(--accent)">`
+      + `<td>合计</td>`
+      + `<td style="text-align:right;white-space:nowrap;font-variant-numeric:tabular-nums">100.0%</td>`
+      + `<td style="text-align:right;white-space:nowrap;font-variant-numeric:tabular-nums">¥${sumAmt.toLocaleString()}</td>`
+      + `<td></td></tr>`;
     htm += '</tbody></table>';
     document.getElementById(tblId).innerHTML = htm;
-    const off = holds.filter(h=>h.category==='进攻').reduce((s,h)=>s+h.weight,0);
-    const def = holds.filter(h=>h.category==='防御').reduce((s,h)=>s+h.weight,0);
+    const off = valid.filter(h=>h.category==='进攻').reduce((s,h)=>s+h.weight,0);
+    const def = valid.filter(h=>h.category==='防御').reduce((s,h)=>s+h.weight,0);
     document.getElementById(sumId).innerHTML =
-      `<span style="color:#f59e0b">⚔️ 进攻 ${off.toFixed(1)}%</span><span style="color:#60a5fa">🛡️ 防御 ${def.toFixed(1)}%</span>`;
+      `<span style="color:#f59e0b">⚔️ 进攻 ${off.toFixed(1)}% <span style="color:var(--muted);font-size:0.78rem">(¥${offAmt.toLocaleString()})</span></span>`
+      + `<span style="color:#60a5fa">🛡️ 防御 ${def.toFixed(1)}% <span style="color:var(--muted);font-size:0.78rem">(¥${defAmt.toLocaleString()})</span></span>`;
   };
-  // 本周（回测最后一行 = 已执行仓位）
-  const thisHd = hl ? `📌 本周仓位（${hl.this_exec} 周一执行）` : '📌 本周仓位';
-  document.getElementById('hold-this-hd').innerHTML = thisHd;
-  renderHoldings(holdings, 'holdings-this', 'offdef-this');
-  // 下周（最新信号 → 下周一目标）
-  if (hl && hl.next_holdings) {
-    const _rebBadge = (typeof hl.do_rebalance === 'boolean')
-      ? (hl.do_rebalance
-        ? ` <span style="font-size:0.7rem;color:#fbbf24;border:1px solid rgba(251,191,36,0.45);border-radius:4px;padding:1px 5px;">触发调仓 Δ${hl.max_chg_pct}%</span>`
-        : ` <span style="font-size:0.7rem;color:#34d399;border:1px solid rgba(52,211,153,0.4);border-radius:4px;padding:1px 5px;">未达${hl.rebal_thresh_pct||2.5}%阈值·不调仓 Δ${hl.max_chg_pct}%</span>`)
-      : '';
-    document.getElementById('hold-next-hd').innerHTML = `🔜 下周仓位（${hl.next_exec} 周一执行）${_rebBadge}`;
-    renderHoldings(hl.next_holdings, 'holdings-next', 'offdef-next');
-    document.getElementById('hold-note').innerHTML =
-      `本周仓位基于 ${hl.this_signal}（周五）收盘信号、已于 ${hl.this_exec} 执行；`+
-      `下周仓位基于 ${hl.next_signal}（周五）收盘信号、将于 ${hl.next_exec} 执行。`+
-      `两列为相邻两周、基于不同截止日信号的调仓目标（QDII 溢价需交易前自行核对）。`;
-  } else {
-    document.getElementById('hold-next-hd').innerHTML = '🔜 下周仓位';
-    document.getElementById('holdings-next').innerHTML =
-      '<div style="color:var(--muted);font-size:0.85rem;padding:8px 0;">下周目标仓位暂不可用（待信号更新）。</div>';
+  const renderAllHoldings = () => {
+    const totalYuan = getHoldTotalYuan();
+    // 本周（回测最后一行 = 已执行仓位）
+    const thisHd = hl ? `📌 本周仓位（${hl.this_exec} 周一执行）` : '📌 本周仓位';
+    document.getElementById('hold-this-hd').innerHTML = thisHd;
+    renderHoldings(holdings, 'holdings-this', 'offdef-this', totalYuan);
+    // 下周（最新信号 → 下周一目标）
+    if (hl && hl.next_holdings) {
+      const _rebBadge = (typeof hl.do_rebalance === 'boolean')
+        ? (hl.do_rebalance
+          ? ` <span style="font-size:0.7rem;color:#fbbf24;border:1px solid rgba(251,191,36,0.45);border-radius:4px;padding:1px 5px;">触发调仓 Δ${hl.max_chg_pct}%</span>`
+          : ` <span style="font-size:0.7rem;color:#34d399;border:1px solid rgba(52,211,153,0.4);border-radius:4px;padding:1px 5px;">未达${hl.rebal_thresh_pct||2.5}%阈值·不调仓 Δ${hl.max_chg_pct}%</span>`)
+        : '';
+      document.getElementById('hold-next-hd').innerHTML = `🔜 下周仓位（${hl.next_exec} 周一执行）${_rebBadge}`;
+      renderHoldings(hl.next_holdings, 'holdings-next', 'offdef-next', totalYuan);
+      document.getElementById('hold-note').innerHTML =
+        `本周仓位基于 ${hl.this_signal}（周五）收盘信号、已于 ${hl.this_exec} 执行；`+
+        `下周仓位基于 ${hl.next_signal}（周五）收盘信号、将于 ${hl.next_exec} 执行。`+
+        `修改上方「总资金」可同步换算各类 ETF 目标金额及下方自建红利组合股数（QDII 溢价需交易前自行核对）。`;
+    } else {
+      document.getElementById('hold-next-hd').innerHTML = '🔜 下周仓位';
+      document.getElementById('holdings-next').innerHTML =
+        '<div style="color:var(--muted);font-size:0.85rem;padding:8px 0;">下周目标仓位暂不可用（待信号更新）。</div>';
+    }
+  };
+  if (holdCapInput) {
+    holdCapInput.addEventListener('input', () => {
+      const d10Cap = document.getElementById('div10-cap-input');
+      if (d10Cap && d10Cap.value !== holdCapInput.value) d10Cap.value = holdCapInput.value;
+      renderAllHoldings();
+      if (_syncDiv10Fn) _syncDiv10Fn();
+    });
   }
+  renderAllHoldings();
 
 
   // Div10 v2.2 (严格筛选 · 单股≤15% · 剩余预算配置短融/货基) 实盘清单与资金计算器
@@ -1232,7 +1292,12 @@ const DATA = __DATA__;
         + `4. <b>何时加减仓</b>：仅当上方红利低波仓位档位（<b>${lvls}</b>，缓冲区间 ±${div10.deadband || 11}%，≤${div10.emergency_exit || 5}% 直接清仓）发生<b>切档</b>时（历史年均约 <b>1.8 次</b>），对持仓股票等比例减半、清仓或买回。<br>`
         + `5. <b>红利税优化</b>：A 股分红后持股 ≤1 月卖补税 20%、1 月~1 年卖补税 10%、满 1 年免税（FIFO）。触发 32%→16% 减半时，<b>优先卖出「持股已满 1 年」或「当年尚未除权」的个股</b>；单次最坏按 10% 计税约 ¥660（占 100 万仅 0.066%），远低于 ETF 每年固定 0.60% 管理托管费（¥1,920/年）。`;
     };
-    capInput.addEventListener('input', renderDiv10);
+    _syncDiv10Fn = renderDiv10;
+    capInput.addEventListener('input', () => {
+      if (holdCapInput && holdCapInput.value !== capInput.value) holdCapInput.value = capInput.value;
+      renderAllHoldings();
+      renderDiv10();
+    });
     renderDiv10();
   } else if (d10Panel) {
     d10Panel.remove();
