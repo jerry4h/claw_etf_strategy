@@ -632,10 +632,11 @@ body {font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,'Noto Sans 
 .px-item .v {font-size:0.82rem;font-weight:600;margin-top:2px;color:var(--accent);}
 .chart-wrap {position:relative;width:100%;min-height:0;}
 .chart-wrap canvas {display:block;width:100% !important;height:100% !important;}
-.chart-stack {display:flex;flex-direction:column;width:100%;min-height:480px;max-width:100%;}
-.chart-stack > .chart-wrap:nth-child(1) {flex:5;min-height:180px;}
-.chart-stack > .chart-wrap:nth-child(2) {flex:3;min-height:120px;}
-.chart-stack > .chart-wrap:nth-child(3) {flex:3;min-height:120px;}
+.chart-stack {display:flex;flex-direction:column;gap:6px;width:100%;max-width:100%;}
+.chart-stack > .chart-wrap:nth-child(1) {height:190px;flex:none;}
+.chart-stack > .chart-wrap:nth-child(2) {height:105px;flex:none;}
+.chart-stack > .chart-wrap:nth-child(3) {height:105px;flex:none;}
+.chart-stack > .chart-wrap:nth-child(4) {height:145px;flex:none;}
 .nt-section {margin-top:24px;border-top:1px solid var(--border);padding-top:24px;}
 .nt-section h2.section-title {font-size:1.1rem;font-weight:700;color:var(--accent);margin-bottom:16px;}
 .nt-cards {display:grid;grid-template-columns:repeat(auto-fit,minmax(140px,1fr));gap:10px;margin-bottom:16px;}
@@ -671,7 +672,7 @@ body {font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,'Noto Sans 
     <div class="chart-wrap"><canvas id="navChart"></canvas></div>
     <div class="chart-wrap"><canvas id="ddChart"></canvas></div>
     <div class="chart-wrap"><canvas id="defChart"></canvas></div>
-    <div class="chart-wrap" style="height:220px"><canvas id="holdingsChart"></canvas></div>
+    <div class="chart-wrap"><canvas id="holdingsChart"></canvas></div>
   </div>
 </div>
 
@@ -717,7 +718,7 @@ body {font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,'Noto Sans 
 <div class="grid-2">
   <div class="panel">
     <h2>📊 年度收益</h2>
-    <div class="chart-wrap"><canvas id="annualChart"></canvas></div>
+    <div class="chart-wrap" style="height:220px"><canvas id="annualChart"></canvas></div>
   </div>
   <div class="panel">
     <h2>⏱️ 近期表现</h2>
