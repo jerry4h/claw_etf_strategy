@@ -24,7 +24,7 @@ verdict PASS（worst 11.80%≤12%，机制门禁全过）+ block bootstrap 200 �
 
 **生产状态**：`config/strategy_v4_8.yaml` 为**当前默认生产配置**（历史 v4.6 配置保留在 `config/strategy_v4_6.yaml`）（`rebalance_live.py` /
 `run_backtest.py` / `evaluate.py` 等默认路径已全部切换，实盘脚本经 `--verify` 确认与回测
-引擎一致 Δ=0.0066）。前代 `config/strategy_v4_5_pvd.yaml`（PVD 条件激活）保留为
+引擎逐位一致（diff = 0.0000））。前代 `config/strategy_v4_5_pvd.yaml`（PVD 条件激活）保留为
 **前代已验证配置**与影子对照（周度调仓并行输出，4-8 周复盘）；如需切回：
 `python scripts/rebalance_live.py --config config/strategy_v4_5_pvd.yaml`。
 

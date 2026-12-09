@@ -277,3 +277,56 @@ def test_v48_div10_v23_financial_bottom_lines():
     # 4. Discontinuous dividend (< 3 fiscal years) rejected
     low_div = dict(base, div_yrs3=2)
     assert any("连续分红" in f for f in mod.audit_stock_flags(pd.Series(low_div)))
+
+
+def test_v48_update_flag_coalesce_and_semiannual_rebal_guards():
+    """Red-Team P0-1/P0-2/P1-2/P2-1 regression tests:
+      1) attach_financials must coalesce update_flag='1' over update_flag='0' NaN rows (prevents 000333.SZ -22.5% bypass)
+      2) compute_div_yrs3 rejects latest-FY dividend cuts at Oct/Dec screens while remaining fair at April screens
+      3) compute_cagr3 enforces exact 3-year span and rejects negative base year (no silent 2Y fallback)
+      4) weekly_refresh._is_semiannual_rebal_due uses rebal_as_of, handles Apr 27 holiday & May catch-up
+    """
+    import importlib.util
+    import pandas as pd
+
+    spec_d = importlib.util.spec_from_file_location("run_div10_etf", PROJECT / "scripts" / "run_div10_etf.py")
+    d10 = importlib.util.module_from_spec(spec_d)
+    spec_d.loader.exec_module(d10)
+
+    # (1) Duplicate update_flag rows where update_flag='1' precedes '0' with NaN dt_netprofit_yoy
+    df_live = pd.DataFrame({"mv_yi": [7000.0]}, index=["000333.SZ"])
+    fina_dup = pd.DataFrame([
+        {"ts_code": "000333.SZ", "ann_date": "20261030", "end_date": "20260930", "update_flag": "1",
+         "roe": 18.0, "roe_dt": 17.5, "netprofit_yoy": 9.27, "dt_netprofit_yoy": -22.49, "or_yoy": 1.2, "ocfps": 5.0},
+        {"ts_code": "000333.SZ", "ann_date": "20261030", "end_date": "20260930", "update_flag": "0",
+         "roe": 18.0, "roe_dt": float("nan"), "netprofit_yoy": 9.27, "dt_netprofit_yoy": float("nan"), "or_yoy": 1.2, "ocfps": 5.0},
+    ])
+    out = d10.attach_financials(df_live, {"000333.SZ": fina_dup}, {"live_date": "20261204"})
+    assert abs(out.loc["000333.SZ", "dt_np_yoy"] - (-22.49)) < 1e-6
+
+    # (2) Season-aware dividend continuity: skipping FY2025 fails at Dec 2026 (only 2 of {2023,2024,2025})
+    dv_cut = pd.DataFrame({"fy": [2022, 2023, 2024]})
+    assert d10.compute_div_yrs3(dv_cut, "20260430") == 3  # April 2026 checks {2022, 2023, 2024}
+    assert d10.compute_div_yrs3(dv_cut, "20261031") == 2  # Oct 2026 checks {2023, 2024, 2025} -> rejected!
+
+    # (3) compute_cagr3: gap or negative 3Y base returns NaN (no silent 2Y fallback)
+    inc_neg_base = pd.DataFrame({
+        "end_date": ["20221231", "20231231", "20241231", "20251231"],
+        "n_income_attr_p": [-100.0, 50.0, 80.0, 120.0],
+    })
+    assert pd.isna(d10.compute_cagr3(inc_neg_base))
+    inc_gap = pd.DataFrame({
+        "end_date": ["20181231", "20191231", "20241231", "20251231"],
+        "n_income_attr_p": [100.0, 110.0, 130.0, 140.0],
+    })
+    assert pd.isna(d10.compute_cagr3(inc_gap))
+
+    # (4) weekly_refresh._is_semiannual_rebal_due holiday & catch-up behavior
+    spec_w = importlib.util.spec_from_file_location("weekly_refresh", PROJECT / "scripts" / "weekly_refresh.py")
+    wr = importlib.util.module_from_spec(spec_w)
+    spec_w.loader.exec_module(wr)
+    assert wr._is_semiannual_rebal_due(pd.Timestamp("2027-04-27"), "20261204") is True   # Holiday early close
+    assert wr._is_semiannual_rebal_due(pd.Timestamp("2027-04-30"), "20270427") is False  # Already rebalanced
+    assert wr._is_semiannual_rebal_due(pd.Timestamp("2027-05-07"), "20261204") is True   # May catch-up!
+    assert wr._is_semiannual_rebal_due(pd.Timestamp("2027-05-07"), "20270428") is False  # Already done in Apr
+    assert wr._is_semiannual_rebal_due(pd.Timestamp("2027-04-16"), "20261204") is False  # Mid-April too early

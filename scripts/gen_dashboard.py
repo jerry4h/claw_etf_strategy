@@ -621,6 +621,7 @@ body {font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,'Noto Sans 
 .st th {text-align:left;color:var(--muted);padding:5px 8px;font-weight:500;border-bottom:1px solid var(--border);white-space:nowrap;}
 .st td {padding:5px 8px;border-bottom:1px solid var(--border);word-break:break-all;}
 .st tr:hover td {background:rgba(96,165,250,0.04);}
+#div10-table .st th,#div10-table .st td {white-space:nowrap;word-break:normal;}
 .rc {display:grid;grid-template-columns:repeat(auto-fit,minmax(180px,1fr));gap:10px;}
 .rc-item {background:rgba(11,17,33,0.6);border-radius:8px;padding:12px;text-align:center;}
 .rc-item .lbl {font-size:0.75rem;color:var(--muted);}

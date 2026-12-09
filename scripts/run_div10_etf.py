@@ -4,18 +4,20 @@ Personal-DivLowVol-10 v2.3 (严格筛选 · 无放宽回退 · 单股上限15% �
 ================================================================================
 统一实盘与回测唯一真源 (Single Source of Truth)：
   1. 严格门槛（无放宽回退）：
-     - 非 ST/退市、上市 ≥ 730 天、总市值 ≥ 100 亿、股息率 (dv_ttm.fillna(dv_ratio)) ≥ 2.8%、0 < PE < 35
-     - 连续分红：近 3 个完整财年连续实施现金分红（div_yrs3 ≥ 3）
-     - 真实增长：最新 PIT 财报 营收同比 > 0%、归母净利同比 > 0%、扣非净利同比 > 0%、近 3 年利润复合增速 > 0%，上期完整年报净利同比 ≥ -10%
+     - 非 ST/退市、基准日未停牌、上市 ≥ 730 天、总市值 ≥ 100 亿、股息率 (dv_ttm.fillna(dv_ratio)) ≥ 2.8%、0 < PE < 35
+     - 连续分红（分季节防漏洞）：
+       * 7 月前（4 月末调仓，上年度分红多未实施）：近 3 个已派息财年 {Y-4, Y-3, Y-2} 连续实施现金分红
+       * 7 月后（10 月末/年末调仓）：近 3 个完整财年 {Y-3, Y-2, Y-1} 连续实施现金分红（砍掉最新财年分红立即淘汰）
+     - 真实增长：最新 PIT 财报（按 update_flag 排序合并防残缺覆盖）营收同比 > 0%、归母净利同比 > 0%、扣非净利同比 > 0%、近 3 年年度利润复合增速 > 0%（严格 3 年跨度且基期为正），上期完整年报净利同比 ≥ -10%
      - 基本面质量：3 年平均 ROE ≥ 10%；非金融企业近 3 年经营现金流为负的年数 < 2 且近 3 年平均自由现金流（OCF − CapEx）> 0
      - 估值与周期过滤：剔除强周期申万一级行业、剔除 (3Y ΔPE > +70% 且 DV < 3.8%) 泡沫股
-     - 低波动与低回撤（250 交易日窗口）：Vol250 ≤ 26%、近 1 年最大回撤 > -28%、距 1 年高点回撤 > -20%
+     - 低波动与低回撤（250 交易日窗口，不对复权价做 ffill，与回测逐位一致）：Vol250 ≤ 26%、近 1 年最大回撤 > -28%、距 1 年高点回撤 > -20%
   2. 综合打分（含 20% 抗 PE 膨胀因子）：
      0.38*(-vol) + 0.28*(dv) + 0.14*(roe3) + 0.20*(-pe_3y_chg)
   3. 组合构建与仓位上限规则（V2 · 单股≤15%）：
-     - 至多选 10 只、单申万一级行业 ≤ 3 只、Top-20 持仓缓冲防无谓换手
+     - 至多选 10 只、单申万一级行业 ≤ 3 只、Top-20 持仓缓冲（按得分顺序优先保留）
      - 单股权重上限 = min(15%, 1 / k)（对应 32% 宏观档位下占总资金 ≤ 4.8%）：
-       * k >= 7 只：红利组合满仓股票（如 8 只各 12.5%，10 只各 10%）
+       * k >= 7 只：红利组合满仓股票（如 7 只各 14.3%，8 只各 12.5%，10 只各 10%）
        * 1 <= k <= 6 只：股票仓位为 k × 15%，余下 (1 - k × 15%) 自动配置短融/货基 ETF
        * k == 0 只：红利组合全部配置短融/货基 ETF（不放宽标准凑数）
 """
@@ -34,8 +36,66 @@ CYCLICAL_L1 = {
 }
 
 
+def coalesce_pit_records(df: pd.DataFrame) -> pd.DataFrame:
+    """Coalesce duplicate (ts_code, end_date, ann_date) PIT rows preferring update_flag='1'
+    while never letting a partial NaN overwrite a valid sibling value."""
+    if df is None or len(df) == 0:
+        return df
+    out = df.copy()
+    if "update_flag" not in out.columns:
+        out["update_flag"] = "0"
+    else:
+        out["update_flag"] = out["update_flag"].fillna("0").astype(str).str.strip()
+    out = out.sort_values(["ts_code", "end_date", "ann_date", "update_flag"], kind="mergesort")
+    # pandas groupby().last() picks the last NON-NULL value per column (preferring update_flag='1')
+    out = out.groupby(["ts_code", "end_date", "ann_date"], as_index=False, sort=False).last()
+    return out
+
+
+def compute_cagr3(ann_income_df: pd.DataFrame | None) -> float:
+    """Exact 3-year annual net profit CAGR (%). Rejects calendar gaps and negative base years."""
+    if ann_income_df is None or len(ann_income_df) < 3:
+        return np.nan
+    isub = ann_income_df.drop_duplicates("end_date", keep="last").sort_values("end_date").tail(4)
+    np_col = "n_income_attr_p" if ("n_income_attr_p" in isub.columns and isub["n_income_attr_p"].notna().sum() >= 3) else "n_income"
+    valid = isub[["end_date", np_col]].dropna().copy()
+    if len(valid) < 3:
+        return np.nan
+    valid["yr"] = pd.to_numeric(valid["end_date"].astype(str).str[:4], errors="coerce")
+    valid = valid.dropna(subset=["yr"]).sort_values("yr")
+    yrs = valid["yr"].astype(int).tolist()
+    vals = valid[np_col].astype(float).tolist()
+    if len(vals) >= 4:
+        # Strict 3-year span (no silent fallback to 2Y if 3Y base was a loss or gap!)
+        if (yrs[-1] - yrs[-4]) == 3 and vals[-4] > 0 and vals[-1] > 0:
+            return ((vals[-1] / vals[-4]) ** (1.0 / 3.0) - 1.0) * 100.0
+        return np.nan
+    # len == 3 (newly listed 3Y history): require exact 2-year span & positive base
+    if (yrs[-1] - yrs[-3]) == 2 and vals[-3] > 0 and vals[-1] > 0:
+        return ((vals[-1] / vals[-3]) ** (1.0 / 2.0) - 1.0) * 100.0
+    return np.nan
+
+
+def compute_div_yrs3(div_df: pd.DataFrame | None, as_of_date: str) -> int:
+    """Season-aware continuous cash dividend count (target=3):
+      - Before July 1 (April screen, before FY Y-1 annual payouts implement): check {Y-4, Y-3, Y-2}
+      - On/After July 1 (Oct/Dec screen, after FY Y-1 payouts implement): check {Y-3, Y-2, Y-1}
+    """
+    if div_df is None or len(div_df) == 0:
+        return 0
+    yr = int(str(as_of_date)[:4])
+    mmdd = str(as_of_date)[4:8]
+    if mmdd < "0701":
+        req = {yr - 4, yr - 3, yr - 2}
+    else:
+        req = {yr - 3, yr - 2, yr - 1}
+    fys = set(div_df["fy"].dropna().astype(int).tolist())
+    return int(len(fys & req))
+
+
 def build_live_panel(raw_dir: Path = RAW_DIR, as_of: str | None = None):
     import pyarrow.parquet as pq
+
     su = pd.read_parquet(raw_dir / "stock_universe.parquet").drop_duplicates("ts_code").set_index("ts_code")
     sw_df = pd.read_parquet(raw_dir / "sw_industry_pit.parquet")
     nc = pd.read_parquet(raw_dir / "namechange.parquet")
@@ -63,8 +123,10 @@ def build_live_panel(raw_dir: Path = RAW_DIR, as_of: str | None = None):
     adj["trade_date"] = adj["trade_date"].astype(str)
     m = daily.merge(adj, on=["ts_code", "trade_date"], how="inner")
     m["adj_close"] = m["close"].astype(np.float64) * m["adj_factor"].astype(np.float64)
-    px_adj = m.pivot(index="trade_date", columns="ts_code", values="adj_close").sort_index().ffill()
-    px_raw = m.pivot(index="trade_date", columns="ts_code", values="close").sort_index().ffill()
+    # No ffill() on px_adj so volatility/drawdown match backtest bit-for-bit & suspended stocks are flagged
+    px_adj = m.pivot(index="trade_date", columns="ts_code", values="adj_close").sort_index()
+    px_raw_exact = m.pivot(index="trade_date", columns="ts_code", values="close").sort_index()
+    px_raw_disp = px_raw_exact.ffill()
 
     sub = px_adj.values.astype(np.float64)
     codes_arr = px_adj.columns
@@ -86,7 +148,8 @@ def build_live_panel(raw_dir: Path = RAW_DIR, as_of: str | None = None):
     vol240_live = pd.Series(v, index=codes_arr)
     cur_dd_live = pd.Series(cdd, index=codes_arr)
     mdd1y_live = pd.Series(mdd, index=codes_arr)
-    close_live = px_raw.iloc[-1]
+    close_live = px_raw_disp.iloc[-1]
+    is_susp_live = px_raw_exact.iloc[-1].isna()
 
     prior_3y_dt = open_upto[-721] if len(open_upto) > 720 else open_upto[0]
 
@@ -128,6 +191,7 @@ def build_live_panel(raw_dir: Path = RAW_DIR, as_of: str | None = None):
     df["pe"] = pd.to_numeric(d0[pe_col], errors="coerce")
     df["pb"] = pd.to_numeric(d0["pb"], errors="coerce") if "pb" in d0.columns else np.nan
     df["close"] = close_live.reindex(df.index)
+    df["is_suspended"] = is_susp_live.reindex(df.index).fillna(True)
     df["vol240"] = vol240_live.reindex(df.index)
     df["cur_dd"] = cur_dd_live.reindex(df.index)
     df["mdd_1y"] = mdd1y_live.reindex(df.index)
@@ -139,47 +203,49 @@ def build_live_panel(raw_dir: Path = RAW_DIR, as_of: str | None = None):
     pe_3y = pd.to_numeric(d3[pe_col], errors="coerce").reindex(df.index) if pe_col in d3.columns else pd.Series(np.nan, index=df.index)
     df["pe_3y_chg"] = np.where((pe_3y > 0) & (df["pe"] > 0), df["pe"] / pe_3y - 1.0, np.nan)
 
-    # 1. fina_indicator (strict PIT: ann_date <= live_date)
+    # 1. fina_indicator (strict PIT: ann_date <= live_date, coalesced by update_flag)
     f_schema = pq.read_schema(raw_dir / "fina_indicator.parquet").names
-    need_f = [c for c in ["ts_code", "ann_date", "end_date", "roe", "roe_dt", "netprofit_yoy", "dt_netprofit_yoy", "or_yoy", "ocfps"] if c in f_schema]
+    need_f = [c for c in ["ts_code", "ann_date", "end_date", "update_flag", "roe", "roe_dt", "netprofit_yoy", "dt_netprofit_yoy", "or_yoy", "ocfps"] if c in f_schema]
     fina = pd.read_parquet(raw_dir / "fina_indicator.parquet", columns=need_f)
     fina["ann_date"] = fina["ann_date"].astype(str)
     fina["end_date"] = fina["end_date"].astype(str)
-    fina = fina[(fina["ann_date"].str.len() == 8) & (fina["ann_date"] <= live_date)].sort_values(["ts_code", "ann_date", "end_date"])
+    fina = fina[(fina["ann_date"].str.len() == 8) & (fina["ann_date"] <= live_date)]
+    fina = coalesce_pit_records(fina)
     fina_by_code = {k: g for k, g in fina.groupby("ts_code")}
 
-    # 2. annual cashflow (strict PIT: report_type=='1', end_date ending 1231, ann_date <= live_date)
+    # 2. annual cashflow (strict PIT + update_flag coalesced)
     cf_schema = pq.read_schema(raw_dir / "cashflow.parquet").names
-    need_cf = [c for c in ["ts_code", "ann_date", "end_date", "report_type", "n_cashflow_act", "c_pay_acq_const_fiolta", "free_cashflow"] if c in cf_schema]
+    need_cf = [c for c in ["ts_code", "ann_date", "end_date", "report_type", "update_flag", "n_cashflow_act", "c_pay_acq_const_fiolta", "free_cashflow"] if c in cf_schema]
     cf = pd.read_parquet(raw_dir / "cashflow.parquet", columns=need_cf)
     cf["ann_date"] = cf["ann_date"].astype(str)
     cf["end_date"] = cf["end_date"].astype(str)
     cf = cf[(cf["ann_date"].str.len() == 8) & (cf["ann_date"] <= live_date) & (cf["end_date"].str.endswith("1231"))]
     if "report_type" in cf.columns:
         cf = cf[cf["report_type"].astype(str) == "1"]
-    cf = cf.sort_values(["ts_code", "end_date", "ann_date"])
+    cf = coalesce_pit_records(cf)
     cf_by_code = {k: g for k, g in cf.groupby("ts_code")}
 
-    # 3. annual income (strict PIT: report_type=='1', end_date ending 1231, ann_date <= live_date)
+    # 3. annual income (strict PIT + update_flag coalesced)
     inc_schema = pq.read_schema(raw_dir / "income.parquet").names
-    need_inc = [c for c in ["ts_code", "ann_date", "end_date", "report_type", "n_income_attr_p", "n_income"] if c in inc_schema]
+    need_inc = [c for c in ["ts_code", "ann_date", "end_date", "report_type", "update_flag", "n_income_attr_p", "n_income"] if c in inc_schema]
     inc = pd.read_parquet(raw_dir / "income.parquet", columns=need_inc)
     inc["ann_date"] = inc["ann_date"].astype(str)
     inc["end_date"] = inc["end_date"].astype(str)
     inc = inc[(inc["ann_date"].str.len() == 8) & (inc["ann_date"] <= live_date) & (inc["end_date"].str.endswith("1231"))]
     if "report_type" in inc.columns:
         inc = inc[inc["report_type"].astype(str) == "1"]
-    inc = inc.sort_values(["ts_code", "end_date", "ann_date"])
+    inc = coalesce_pit_records(inc)
     inc_by_code = {k: g for k, g in inc.groupby("ts_code")}
 
-    # 4. dividend continuity (strict PIT: implemented cash dividend, eff_ann <= live_date)
+    # 4. dividend continuity (strict PIT: implemented cash dividend, stripped div_proc)
     dv_schema = pq.read_schema(raw_dir / "dividend.parquet").names
     need_dv = [c for c in ["ts_code", "end_date", "ann_date", "imp_ann_date", "div_proc", "cash_div_tax"] if c in dv_schema]
     dv = pd.read_parquet(raw_dir / "dividend.parquet", columns=need_dv)
     dv["end_date"] = dv["end_date"].astype(str)
     eff_col = dv["imp_ann_date"].fillna(dv["ann_date"]) if "imp_ann_date" in dv.columns else dv["ann_date"]
     dv["eff_ann"] = eff_col.astype(str)
-    dv = dv[(dv["div_proc"].astype(str) == "实施") & (dv["cash_div_tax"].fillna(0) > 0) & (dv["eff_ann"].str.len() == 8) & (dv["eff_ann"] <= live_date)]
+    dv_proc_clean = dv["div_proc"].astype(str).str.strip()
+    dv = dv[dv_proc_clean.str.contains("实施", na=False) & (dv["cash_div_tax"].fillna(0) > 0) & (dv["eff_ann"].str.len() == 8) & (dv["eff_ann"] <= live_date)]
     dv["fy"] = pd.to_numeric(dv["end_date"].str[:4], errors="coerce")
     dv_by_code = {k: g for k, g in dv.groupby("ts_code")}
 
@@ -187,7 +253,7 @@ def build_live_panel(raw_dir: Path = RAW_DIR, as_of: str | None = None):
         "cf": cf_by_code,
         "inc": inc_by_code,
         "dv": dv_by_code,
-        "live_yr": int(live_date[:4]),
+        "live_date": live_date,
     }
     return live_date, df, fina_by_code, aux_by_code
 
@@ -198,23 +264,24 @@ def attach_financials(df: pd.DataFrame, fina_by_code: dict, aux_by_code: dict | 
     cf_by_code = aux.get("cf", {})
     inc_by_code = aux.get("inc", {})
     dv_by_code = aux.get("dv", {})
-    live_yr = int(aux.get("live_yr", 2026))
+    live_date = str(aux.get("live_date", "20261204"))
 
     roe3_l, np_l, dt_np_l, rev_l, ocf_l, ann_np_l, rpt_l = [], [], [], [], [], [], []
     fcf_y3_l, cagr3_l, div_yrs3_l = [], [], []
 
     for code in df.index:
-        fg = fina_by_code.get(code)
+        fg_raw = fina_by_code.get(code)
+        fg = coalesce_pit_records(fg_raw) if (fg_raw is not None and len(fg_raw) > 0) else None
         if fg is None or len(fg) == 0:
             roe3_l.append(np.nan); np_l.append(np.nan); dt_np_l.append(np.nan)
             rev_l.append(np.nan); ocf_l.append(0); ann_np_l.append(np.nan); rpt_l.append("")
         else:
-            latest = fg.sort_values(["end_date", "ann_date"]).iloc[-1]
+            latest = fg.sort_values(["end_date", "ann_date"], kind="mergesort").iloc[-1]
             np_yoy = float(latest["netprofit_yoy"]) if ("netprofit_yoy" in latest and pd.notna(latest["netprofit_yoy"])) else np.nan
             dt_np_yoy = float(latest["dt_netprofit_yoy"]) if ("dt_netprofit_yoy" in latest and pd.notna(latest["dt_netprofit_yoy"])) else np_yoy
             rev_yoy = float(latest["or_yoy"]) if ("or_yoy" in latest and pd.notna(latest["or_yoy"])) else np.nan
             rpt_l.append(str(latest["end_date"]))
-            ann = fg[fg["end_date"].str.endswith("1231")].drop_duplicates("end_date", keep="last").sort_values("end_date").tail(3)
+            ann = fg[fg["end_date"].astype(str).str.endswith("1231")].drop_duplicates("end_date", keep="last").sort_values("end_date").tail(3)
             if len(ann) >= 2:
                 r_col = "roe_dt" if ("roe_dt" in ann.columns and ann["roe_dt"].notna().sum() >= 2) else "roe"
                 roe3 = float(ann[r_col].mean())
@@ -230,7 +297,8 @@ def attach_financials(df: pd.DataFrame, fina_by_code: dict, aux_by_code: dict | 
         # Free Cash Flow 3Y yield (non-financial true FCF = OCF - CapEx)
         mv_yi = df.loc[code, "mv_yi"] if "mv_yi" in df.columns else np.nan
         mv_yuan = float(mv_yi) * 1e8 if pd.notna(mv_yi) else np.nan
-        cg = cf_by_code.get(code)
+        cg_raw = cf_by_code.get(code)
+        cg = coalesce_pit_records(cg_raw) if (cg_raw is not None and len(cg_raw) > 0) else None
         fcf_vals = []
         if cg is not None and len(cg) > 0:
             csub = cg.drop_duplicates("end_date", keep="last").sort_values("end_date").tail(3)
@@ -246,27 +314,13 @@ def attach_financials(df: pd.DataFrame, fina_by_code: dict, aux_by_code: dict | 
         fcf_y3 = (np.mean(fcf_vals) / mv_yuan * 100.0) if (len(fcf_vals) >= 2 and pd.notna(mv_yuan) and mv_yuan > 0) else np.nan
         fcf_y3_l.append(fcf_y3)
 
-        # 3Y annual net profit CAGR
-        ig = inc_by_code.get(code)
-        cagr3 = np.nan
-        if ig is not None and len(ig) > 0:
-            isub = ig.drop_duplicates("end_date", keep="last").sort_values("end_date").tail(4)
-            np_col = "n_income_attr_p" if ("n_income_attr_p" in isub.columns and isub["n_income_attr_p"].notna().sum() >= 3) else "n_income"
-            np_all = isub[np_col].dropna().astype(float).tolist()
-            if len(np_all) >= 4 and np_all[-4] > 0 and np_all[-1] > 0:
-                cagr3 = ((np_all[-1] / np_all[-4]) ** (1.0 / 3.0) - 1.0) * 100.0
-            elif len(np_all) >= 3 and np_all[-3] > 0 and np_all[-1] > 0:
-                cagr3 = ((np_all[-1] / np_all[-3]) ** (1.0 / 2.0) - 1.0) * 100.0
-        cagr3_l.append(cagr3)
+        # Exact 3Y annual net profit CAGR
+        ig_raw = inc_by_code.get(code)
+        ig = coalesce_pit_records(ig_raw) if (ig_raw is not None and len(ig_raw) > 0) else None
+        cagr3_l.append(compute_cagr3(ig))
 
-        # Continuous cash dividend years in past 3+ completed fiscal years
-        dg = dv_by_code.get(code)
-        if dg is not None and len(dg) > 0:
-            dsub = dg[(dg["fy"] >= live_yr - 4) & (dg["fy"] <= live_yr - 1)]
-            div_y3 = int(dsub["fy"].nunique())
-        else:
-            div_y3 = 0
-        div_yrs3_l.append(div_y3)
+        # Season-aware continuous dividend years
+        div_yrs3_l.append(compute_div_yrs3(dv_by_code.get(code), live_date))
 
     df["roe3"] = roe3_l
     df["np_yoy"] = np_l
@@ -284,6 +338,7 @@ def attach_financials(df: pd.DataFrame, fina_by_code: dict, aux_by_code: dict | 
 def audit_stock_flags(row: pd.Series, mv_min: float = 100.0, dv_min: float = 2.8) -> list[str]:
     flags = []
     if row["is_st"]: flags.append("ST/退市风险")
+    if bool(row.get("is_suspended", False)): flags.append("基准日停牌")
     if not row["listed_2y"]: flags.append("上市不足2年")
     if pd.isna(row["mv_yi"]) or row["mv_yi"] < mv_min: flags.append(f"市值<{mv_min:.0f}亿")
     if pd.isna(row["dv"]) or row["dv"] < dv_min: flags.append(f"股息率<{dv_min:.1f}%")
@@ -372,6 +427,58 @@ def allocate_budget_safe_lots(
     return lot_map, equity_budget, per_slot
 
 
+def score_clean_candidates(clean: pd.DataFrame) -> pd.DataFrame:
+    """Shared scoring function (Single Source of Truth for live & backtest)."""
+    if len(clean) == 0:
+        return clean.copy()
+    out = clean.copy()
+    out["score"] = (
+        0.38 * (-out["vol240"].rank(pct=True)) +
+        0.28 * (out["dv"].rank(pct=True)) +
+        0.14 * (out["roe3"].rank(pct=True)) +
+        0.20 * (-out["pe_3y_chg"].fillna(0.0).rank(pct=True))
+    )
+    out = out.sort_values("score", ascending=False)
+    out["rank"] = np.arange(1, len(out) + 1)
+    return out
+
+
+def select_portfolio(
+    clean_ranked: pd.DataFrame,
+    holdings: list[str] | set[str],
+    n_stocks: int = 10,
+    max_ind: int = 3,
+    buf_rank: int = 20,
+) -> list[str]:
+    """Shared Top-20 buffer + industry-cap portfolio selector (score-order deterministic)."""
+    if len(clean_ranked) == 0:
+        return []
+    held_set = set(holdings)
+    top_buf = set(clean_ranked.index[:buf_rank])
+    picked: list[str] = []
+    ind_cnt: dict[str, int] = {}
+
+    def can_pick(code: str) -> bool:
+        ind = clean_ranked.loc[code, "ind"]
+        return ind_cnt.get(ind, 0) < max_ind
+
+    for c in clean_ranked.index:
+        if c in held_set and c in top_buf and can_pick(c):
+            picked.append(c)
+            ind_cnt[clean_ranked.loc[c, "ind"]] = ind_cnt.get(clean_ranked.loc[c, "ind"], 0) + 1
+            if len(picked) >= n_stocks:
+                break
+    for c in clean_ranked.index:
+        if len(picked) >= n_stocks:
+            break
+        if c in picked:
+            continue
+        if can_pick(c):
+            picked.append(c)
+            ind_cnt[clean_ranked.loc[c, "ind"]] = ind_cnt.get(clean_ranked.loc[c, "ind"], 0) + 1
+    return picked
+
+
 def main():
     ap = argparse.ArgumentParser(description="Personal-DivLowVol-10 v2.3 (严格筛选 · 无放宽回退 · 单股上限15%)")
     ap.add_argument("--capital", type=float, default=320000.0, help="红利组合预算 (元), 如100万总资金按32%%满配填 320000")
@@ -399,36 +506,8 @@ def main():
     panel = attach_financials(df_all.loc[inspect_idx], fina_by_code, aux_by_code)
 
     panel["flags"] = [audit_stock_flags(row, mv_min=args.mv_min, dv_min=args.dv_min) for _, row in panel.iterrows()]
-    clean = panel[panel["flags"].map(len) == 0].copy()
-    if len(clean) > 0:
-        clean["score"] = (
-            0.38 * (-clean["vol240"].rank(pct=True)) +
-            0.28 * (clean["dv"].rank(pct=True)) +
-            0.14 * (clean["roe3"].rank(pct=True)) +
-            0.20 * (-clean["pe_3y_chg"].fillna(0.0).rank(pct=True))
-        )
-        clean = clean.sort_values("score", ascending=False)
-        clean["rank"] = np.arange(1, len(clean) + 1)
-
-    top_buf = set(clean.index[:args.buf_rank]) if len(clean) > 0 else set()
-    picked, ind_cnt = [], {}
-
-    def can_pick(code: str) -> bool:
-        ind = clean.loc[code, "ind"]
-        return ind_cnt.get(ind, 0) < args.max_ind
-
-    for c in clean.index:
-        if c in holdings and c in top_buf and can_pick(c):
-            picked.append(c); ind_cnt[clean.loc[c, "ind"]] = ind_cnt.get(clean.loc[c, "ind"], 0) + 1
-            if len(picked) >= args.n_stocks:
-                break
-    for c in clean.index:
-        if len(picked) >= args.n_stocks:
-            break
-        if c in picked:
-            continue
-        if can_pick(c):
-            picked.append(c); ind_cnt[clean.loc[c, "ind"]] = ind_cnt.get(clean.loc[c, "ind"], 0) + 1
+    clean = score_clean_candidates(panel[panel["flags"].map(len) == 0].copy())
+    picked = select_portfolio(clean, holdings, n_stocks=args.n_stocks, max_ind=args.max_ind, buf_rank=args.buf_rank)
 
     n_pick = len(picked)
     target_eq_frac = min(1.0, n_pick * args.max_single) if n_pick > 0 else 0.0
@@ -481,11 +560,13 @@ def main():
             cg_val = round(float(r["cagr3"]), 1) if pd.notna(r["cagr3"]) else None
             cg_s = f"{cg_val:+5.1f}%" if cg_val is not None else "  N/A "
             w_leg = (amt / args.capital * 100.0) if args.capital > 0 else 0.0
+            tw_pct = round(min(args.max_single, 1.0 / n_pick) * 100.0, 2)
             print(f"{i:2d} {c:9s} {r['name']:8s} {r['ind']:6s} | {px_c:6.2f} {shares:6d}股 ¥{amt:8,.0f} {w_leg:4.1f}% | {r['pe']:5.2f} {p3:>6s} {r['dv']:5.2f} {fcf_s:>6s} {r['roe3']:5.1f} {r['dt_np_yoy']:+6.1f} {cg_s:>6s} {r['vol240']*100:5.1f} | {act}")
             rows_out.append({
                 "rank": i, "ts_code": c, "name": r["name"], "industry": r["ind"],
                 "close": round(px_c, 2), "shares": shares, "amount": round(amt, 2),
-                "target_weight_pct": round(min(args.max_single, 1.0 / n_pick) * 100.0, 2),
+                "target_weight_pct": tw_pct,
+                "drifted_weight_pct": tw_pct,
                 "pe": round(float(r["pe"]), 2),
                 "pe_3y_chg_pct": round(float(r["pe_3y_chg"]) * 100.0, 1) if pd.notna(r["pe_3y_chg"]) else None,
                 "dv": round(float(r["dv"]), 2),
@@ -525,14 +606,17 @@ def main():
             "version": "2.3",
             "mode": "V2_strict_no_fallback_4clean",
             "as_of": live_date,
+            "price_as_of": live_date,
+            "rebal_as_of": live_date,
             "capital": float(args.capital),
             "max_single_pct": round(args.max_single * 100.0, 2),
             "pool_count": int(len(clean)),
             "picked_count": int(n_pick),
             "target_equity_pct": round(target_eq_frac * 100.0, 2),
             "cash_park_pct": round(cash_park_frac * 100.0, 2),
+            "drifted_cash_pct": round(cash_park_frac * 100.0, 2),
             "est_buy_fee": round(sum(est_buy_fee(r["amount"]) for r in rows_out), 2),
-            "inception_note": "实盘建仓基准日 2026-12-04（Div10 v2.3：保留已有持仓 002807.SZ，严格执行非金融FCF>0、扣非>0、3年利润复合>0、连续3年分红，之后按4月底/10月底半年复筛换股）",
+            "inception_note": f"实盘建仓/复筛基准日 {live_date}（Div10 v2.3：严格执行非金融FCF>0、扣非>0、3年利润复合>0、分季节连续3年分红，之后按4月底/10月底半年复筛换股）",
             "picks": rows_out,
         }
         Path(args.export_json).write_text(json.dumps(payload, ensure_ascii=False, indent=2), encoding="utf-8")

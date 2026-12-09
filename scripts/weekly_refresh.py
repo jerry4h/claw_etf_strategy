@@ -77,7 +77,6 @@ PREMIUM_513100_FILE = ROOT / 'data' / 'premium_513100SH.csv'
 HYBRID_WEEKLY_FILE = DATA_DIR / 'hybrid_weekly_div10v23.csv'
 HYBRID_DAILY_FILE = DATA_DIR / 'hybrid_daily_div10v23.csv'
 DIV10_LIVE_JSON = DATA_DIR / 'div10_v23_live.json'
-DIV10_DAILY_SRC = Path('/home/ubuntu/personal_div10/div10_v23_daily_nav.csv')
 
 GIT_PATHS = [
     'data/all_etfs_nav_latest.csv',
@@ -393,10 +392,11 @@ def _fetch_div10_basket_incremental(
     start_str = (last_dt - timedelta(days=35)).strftime('%Y%m%d')
     end_str = new_dates.max().strftime('%Y%m%d')
     w_init = {}
+    has_drifted = any(pk.get('drifted_weight_pct') is not None for pk in picks)
     eq_frac = max(0.0, 1.0 - cash_park_frac)
     for pk in picks:
-        tw = pk.get('target_weight_pct')
-        w_init[pk['ts_code']] = (float(tw) / 100.0) if tw is not None else (eq_frac / len(picks))
+        raw_w = pk.get('drifted_weight_pct') if has_drifted else pk.get('target_weight_pct')
+        w_init[pk['ts_code']] = (float(raw_w) / 100.0) if raw_w is not None else (eq_frac / len(picks))
 
     stock_rets = {}
     latest_closes = {}
@@ -437,9 +437,16 @@ def _fetch_div10_basket_incremental(
             f'Div10 实盘行情滞后：仅 {fresh_hits}/{len(w_init)} 只持仓更新至 {new_dates.max():%Y-%m-%d}，拒绝静默 ffill！'
         )
 
-    # 买持漂移权重逐日计算组合收益率（与 build_v22_strict.py 同口径）
+    # 买持漂移权重逐日计算组合收益率（与 scripts/build_div10_v23_hybrid.py 同口径，跨周持久化漂移权重）
     cur_w = dict(w_init)
-    cur_cash = max(0.0, 1.0 - sum(cur_w.values()))
+    if has_drifted and live_info.get('drifted_cash_pct') is not None:
+        cur_cash = max(0.0, float(live_info['drifted_cash_pct']) / 100.0)
+    else:
+        cur_cash = max(0.0, 1.0 - sum(cur_w.values()))
+    w_tot = sum(cur_w.values()) + cur_cash
+    if w_tot > 0 and abs(w_tot - 1.0) > 1e-6:
+        cur_w = {c: v / w_tot for c, v in cur_w.items()}
+        cur_cash = cur_cash / w_tot
     port_rets = []
     for dt_i in new_dates:
         r_day = cur_cash * cash_daily
@@ -454,19 +461,26 @@ def _fetch_div10_basket_incremental(
             cur_w = {c: v / denom for c, v in new_w.items()}
             cur_cash = new_cash / denom
         port_rets.append(r_day)
+    # 回写漂移后权重至内存 live_info（由调用方落盘，保持跨周真实买持漂移）
+    for pk in picks:
+        if pk['ts_code'] in cur_w:
+            pk['drifted_weight_pct'] = round(cur_w[pk['ts_code']] * 100.0, 4)
+    live_info['drifted_cash_pct'] = round(cur_cash * 100.0, 4)
     return pd.Series(port_rets, index=new_dates, dtype=float), latest_closes
 
 
-def _is_semiannual_rebal_due(latest_dt: pd.Timestamp, live_as_of: str) -> bool:
-    """判断是否进入 4 月底 / 10 月底半年度换股窗口且本期尚未换股。"""
-    if latest_dt.month not in (4, 10):
-        return False
-    # 月末最后 7 个自然日（即 4/24~4/30 或 10/25~10/31 收盘周）
-    next_day = latest_dt + timedelta(days=3)
-    if next_day.month == latest_dt.month:
-        return False
-    cur_half_tag = f'{latest_dt.year}{latest_dt.month:02d}'
-    return not (live_as_of and live_as_of.startswith(cur_half_tag))
+def _is_semiannual_rebal_due(latest_dt: pd.Timestamp, rebal_as_of: str) -> bool:
+    """判断是否进入 4 月底 / 10 月底半年度换股窗口（含节假日提前收盘与 5/11 月补跑），且本期尚未完成换股。
+    仅比对 rebal_as_of（上次实际换股日），绝不与每周行情更新日 price_as_of 混用。"""
+    rebal_s = str(rebal_as_of or '').strip()
+    if latest_dt.month in (4, 10) and latest_dt.day >= 24:
+        cutoff = f'{latest_dt.year}{latest_dt.month:02d}24'
+        return not (len(rebal_s) == 8 and rebal_s >= cutoff)
+    if latest_dt.month in (5, 11):
+        prev_m = latest_dt.month - 1
+        cutoff = f'{latest_dt.year}{prev_m:02d}24'
+        return not (len(rebal_s) == 8 and rebal_s >= cutoff)
+    return False
 
 
 def step2d_sync_hybrid_div10():
@@ -514,7 +528,12 @@ def step2d_sync_hybrid_div10():
             for pk in (live_info.get('picks') or []):
                 if pk['ts_code'] in latest_closes:
                     pk['close'] = latest_closes[pk['ts_code']]
-            live_info['as_of'] = d_hyb.index.max().strftime('%Y%m%d')
+            prev_rebal_as_of = str(live_info.get('rebal_as_of') or live_info.get('as_of') or '')
+            if not live_info.get('rebal_as_of') and prev_rebal_as_of:
+                live_info['rebal_as_of'] = prev_rebal_as_of
+            new_px_dt = d_hyb.index.max().strftime('%Y%m%d')
+            live_info['price_as_of'] = new_px_dt
+            live_info['as_of'] = new_px_dt
             DIV10_LIVE_JSON.write_text(_json.dumps(live_info, ensure_ascii=False, indent=2), encoding='utf-8')
 
         dt_days = (d_hyb.index - d_hyb.index[0]).days.to_numpy(dtype=float)
@@ -541,28 +560,41 @@ def step2d_sync_hybrid_div10():
         added_w = len(new_w_idx)
         w_hyb.reset_index().to_csv(HYBRID_WEEKLY_FILE, index=False)
 
-    # 半年度换股（严格安排在本周旧篮子净值结算之后，杜绝前视！且强制保留当前持仓 --holdings）
+    # 半年度换股（严格安排在本周旧篮子净值结算之后，杜绝前视！且只比对 rebal_as_of 防止被每周刷新误覆盖）
+    rebal_as_of = str(live_info.get('rebal_as_of') or live_info.get('as_of') or '')
     want_rebal = (
         os.environ.get('CLAW_REFRESH_DIV10_REBAL') == '1'
-        or _is_semiannual_rebal_due(raw_d.index.max(), str(live_info.get('as_of', '')))
+        or _is_semiannual_rebal_due(raw_d.index.max(), rebal_as_of)
     )
     rebal_note = ''
     if want_rebal:
         _div10_cli = ROOT / 'scripts' / 'run_div10_etf.py'
         _div10_py = Path('/home/ubuntu/ashare_qdlv20/.venv/bin/python')
+        _pit_dl = Path('/home/ubuntu/ashare_qdlv20/scripts/download_pit_data.py')
         _raw_daily_pq = Path('/home/ubuntu/ashare_qdlv20/data/raw/daily.parquet')
         if not (_div10_cli.exists() and _div10_py.exists() and _raw_daily_pq.exists()):
             raise StepError(EXIT_DATA, 'Div10 v2.3 半年换股依赖脚本或原始 parquet 缺失')
-        # 校验原始 PIT parquet 新鲜度（若落后 >10 天，拒绝拿陈旧数据换股！）
-        _chk = run_cmd([
-            str(_div10_py), '-c',
-            'import pyarrow.parquet as pq; print(str(pq.read_table("/home/ubuntu/ashare_qdlv20/data/raw/daily.parquet", columns=["trade_date"]).to_pandas()["trade_date"].astype(str).max()))'
-        ], echo=False, timeout=60)
-        pq_max = (_chk.stdout or '').strip().splitlines()[-1] if _chk.returncode == 0 and _chk.stdout else ''
-        if len(pq_max) != 8 or (raw_d.index.max() - pd.to_datetime(pq_max, format='%Y%m%d')).days > 10:
+
+        def _get_pq_max() -> str:
+            _c = run_cmd([
+                str(_div10_py), '-c',
+                'import pyarrow.parquet as pq; print(str(pq.read_table("/home/ubuntu/ashare_qdlv20/data/raw/daily.parquet", columns=["trade_date"]).to_pandas()["trade_date"].astype(str).max()))'
+            ], echo=False, timeout=60)
+            return (_c.stdout or '').strip().splitlines()[-1] if _c.returncode == 0 and _c.stdout else ''
+
+        pq_max = _get_pq_max()
+        is_stale = (len(pq_max) != 8) or ((raw_d.index.max() - pd.to_datetime(pq_max, format='%Y%m%d')).days > 10)
+        if is_stale and _pit_dl.exists():
+            log(f'  [Step 2d] 原始 PIT 库仅至 {pq_max}，自动触发 download_pit_data.py 补全后执行半年换股...')
+            dl_cp = run_cmd([str(_div10_py), str(_pit_dl)], timeout=2400)
+            if dl_cp.returncode != 0:
+                raise StepError(EXIT_DATA, f'自动更新全市场 PIT 库失败 (exit={dl_cp.returncode})，拦截半年换股')
+            pq_max = _get_pq_max()
+            is_stale = (len(pq_max) != 8) or ((raw_d.index.max() - pd.to_datetime(pq_max, format='%Y%m%d')).days > 10)
+        if is_stale:
             raise StepError(
                 EXIT_DATA,
-                f'Div10 半年换股拦截：ashare_qdlv20/data/raw/daily.parquet 仅更新至 {pq_max}，落后于 {raw_d.index.max():%Y-%m-%d} > 10 天！请先运行 ashare_qdlv20/scripts/download_pit_data.py 更新全市场 PIT 库。'
+                f'Div10 半年换股拦截：ashare_qdlv20/data/raw/daily.parquet 仅更新至 {pq_max}，落后于 {raw_d.index.max():%Y-%m-%d} > 10 天！'
             )
         cur_codes = ','.join(pk['ts_code'] for pk in (live_info.get('picks') or []))
         cmd = [str(_div10_py), str(_div10_cli), '--capital', '320000', '--holdings', cur_codes, '--export-json', str(DIV10_LIVE_JSON)]
