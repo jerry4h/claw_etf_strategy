@@ -74,17 +74,17 @@ LOG_FILE = ROOT / 'output' / f"refresh_log_{datetime.now().strftime('%Y%m%d')}.l
 DAILY_NAV_FILE = DATA_DIR / 'all_etfs_daily_nav.csv'
 PREMIUM_513100_FILE = ROOT / 'data' / 'premium_513100SH.csv'
 
-HYBRID_WEEKLY_FILE = DATA_DIR / 'hybrid_weekly_div10v22.csv'
-HYBRID_DAILY_FILE = DATA_DIR / 'hybrid_daily_div10v22.csv'
-DIV10_LIVE_JSON = DATA_DIR / 'div10_v22_live.json'
-DIV10_DAILY_SRC = Path('/home/ubuntu/personal_div10/div10_v22_daily_nav.csv')
+HYBRID_WEEKLY_FILE = DATA_DIR / 'hybrid_weekly_div10v23.csv'
+HYBRID_DAILY_FILE = DATA_DIR / 'hybrid_daily_div10v23.csv'
+DIV10_LIVE_JSON = DATA_DIR / 'div10_v23_live.json'
+DIV10_DAILY_SRC = Path('/home/ubuntu/personal_div10/div10_v23_daily_nav.csv')
 
 GIT_PATHS = [
     'data/all_etfs_nav_latest.csv',
     'data/all_etfs_daily_nav.csv',
-    'data/hybrid_weekly_div10v22.csv',
-    'data/hybrid_daily_div10v22.csv',
-    'data/div10_v22_live.json',
+    'data/hybrid_weekly_div10v23.csv',
+    'data/hybrid_daily_div10v23.csv',
+    'data/div10_v23_live.json',
     'data/premium_513100SH.csv',
     'data/experiments/tushare_cache',
     'index.html',
@@ -376,7 +376,7 @@ def step2c_update_513100_premium():
 def _fetch_div10_basket_incremental(
     pro, live_info: dict, last_dt: pd.Timestamp, target_dates: pd.DatetimeIndex
 ) -> tuple[pd.Series, dict[str, float]]:
-    """通过 Tushare daily + adj_factor 增量计算当前实盘持仓 Div10 v2.2 篮子日收益率（买持漂移权重）。
+    """通过 Tushare daily + adj_factor 增量计算当前实盘持仓 Div10 v2.3 篮子日收益率（买持漂移权重）。
     P0-2 校验规则：
       1. 在完整回看窗口先 ffill 再切片 [>=last_dt]，彻底消除个股在 last_dt 当天停牌引发的 NaN 崩溃；
       2. 强制校检至少 80% 活跃持仓在 new_dates.max() 拥有最新 Tushare 行情，杜绝 Tushare 延迟时静默 ffill 0%；
@@ -470,7 +470,7 @@ def _is_semiannual_rebal_due(latest_dt: pd.Timestamp, live_as_of: str) -> bool:
 
 
 def step2d_sync_hybrid_div10():
-    """同步 v4.8 混合净值文件 (hybrid_weekly_div10v22.csv & hybrid_daily_div10v22.csv)。
+    """同步 v4.8 混合净值文件 (hybrid_weekly_div10v23.csv & hybrid_daily_div10v23.csv)。
     P0-1 / P0-2 校验规则：
       1. 先用旧持仓篮子通过 Tushare 实时前复权收益完成过去一周日/周净值续链（零前视、拒静默 ffill）；
       2. 周频续链前强制校验日频末行已覆盖周频新日期；
@@ -552,7 +552,7 @@ def step2d_sync_hybrid_div10():
         _div10_py = Path('/home/ubuntu/ashare_qdlv20/.venv/bin/python')
         _raw_daily_pq = Path('/home/ubuntu/ashare_qdlv20/data/raw/daily.parquet')
         if not (_div10_cli.exists() and _div10_py.exists() and _raw_daily_pq.exists()):
-            raise StepError(EXIT_DATA, 'Div10 v2.2 半年换股依赖脚本或原始 parquet 缺失')
+            raise StepError(EXIT_DATA, 'Div10 v2.3 半年换股依赖脚本或原始 parquet 缺失')
         # 校验原始 PIT parquet 新鲜度（若落后 >10 天，拒绝拿陈旧数据换股！）
         _chk = run_cmd([
             str(_div10_py), '-c',
@@ -568,7 +568,7 @@ def step2d_sync_hybrid_div10():
         cmd = [str(_div10_py), str(_div10_cli), '--capital', '320000', '--holdings', cur_codes, '--export-json', str(DIV10_LIVE_JSON)]
         cp = run_cmd(cmd, timeout=180)
         if cp.returncode != 0:
-            raise StepError(EXIT_DATA, f'Div10 v2.2 半年换股脚本失败 (exit={cp.returncode})')
+            raise StepError(EXIT_DATA, f'Div10 v2.3 半年换股脚本失败 (exit={cp.returncode})')
         rebal_note = ' + 已完成半年度换股(保留Top-20缓冲)'
 
     if not need_daily_inc and not need_weekly_inc and not want_rebal:

@@ -369,7 +369,7 @@ def _build_data(cfg):
         _oos_sh = (_oos_r.mean() * 52 - cfg.risk_free_rate) / (_oos_r.std() * np.sqrt(52)) if _oos_r.std() > 0 else 0.0
         data["metrics"]["oos_annual_return"] = round(float(_oos_cg) * 100, 2)
         data["metrics"]["oos_sharpe"] = round(float(_oos_sh), 3)
-    _div10_json = PROJ / "data" / "div10_v22_live.json"
+    _div10_json = PROJ / "data" / "div10_v23_live.json"
     if getattr(cfg, "hongli_gear_enabled", False) and _div10_json.exists():
         try:
             _d10 = json.loads(_div10_json.read_text(encoding="utf-8"))
@@ -702,7 +702,7 @@ body {font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,'Noto Sans 
 
 <div class="panel" id="div10-panel" style="margin-bottom:16px;">
   <h2 style="display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:8px;">
-    <span>📋 自建红利低波组合 (Div10 v2.2 · 严格筛选/单股≤15%) · 实盘买入清单与操作说明</span>
+    <span>📋 自建红利低波组合 (Div10 v2.3 · 自由现金流+扣非成长/单股≤15%) · 实盘买入清单与操作说明</span>
     <span style="text-transform:none;letter-spacing:0;font-size:0.72rem;color:var(--muted);">按上方「策略持仓」总资金自动计算</span>
   </h2>
   <div id="div10-summary" style="font-size:0.78rem;color:var(--muted);margin-bottom:10px;line-height:1.6;"></div>
@@ -1064,7 +1064,7 @@ const DATA = __DATA__;
   renderAllHoldings();
 
 
-  // Div10 v2.2 (严格筛选 · 单股≤15% · 剩余预算配置短融/货基) 实盘清单与资金计算器
+  // Div10 v2.3 (自由现金流+扣非成长 · 单股≤15% · 剩余预算配置短融/货基) 实盘清单与资金计算器
   const d10Panel = document.getElementById('div10-panel');
   if (d10Panel && div10 && Array.isArray(div10.picks)) {
     const nextHolds = (hl && hl.next_holdings) ? hl.next_holdings : holdings;
@@ -1210,6 +1210,8 @@ const DATA = __DATA__;
           + `<td style="font-weight:600">¥${Math.round(amt).toLocaleString()} <span style="color:var(--muted);font-weight:400">(${totW.toFixed(1)}%)</span></td>`
           + `<td>${Number(pk.pe).toFixed(1)}x <span style="color:var(--muted);font-size:0.7rem">(${p3Txt})</span></td>`
           + `<td class="g">${Number(pk.dv).toFixed(2)}%</td>`
+          + `<td>${(pk.fcf_yield3!==null&&pk.fcf_yield3!==undefined&&isFinite(pk.fcf_yield3))?((pk.fcf_yield3>=0?"+":"")+Number(pk.fcf_yield3).toFixed(1)+"%"):"—"}</td>`
+          + `<td>${(pk.dt_np_yoy!==null&&pk.dt_np_yoy!==undefined&&isFinite(pk.dt_np_yoy))?((pk.dt_np_yoy>=0?"+":"")+Number(pk.dt_np_yoy).toFixed(1)+"%"):"—"} <span style="color:var(--muted);font-size:0.7rem">(${(pk.cagr3!==null&&pk.cagr3!==undefined&&isFinite(pk.cagr3))?((pk.cagr3>=0?"+":"")+Number(pk.cagr3).toFixed(0)+"%"):"—"})</span></td>`
           + `<td>${Number(pk.roe3).toFixed(1)}%</td>`
           + `<td>${Number(pk.vol240).toFixed(1)}%</td>`
           + `<td class="o">${Number(pk.mdd_1y).toFixed(1)}%</td>`
@@ -1273,16 +1275,16 @@ const DATA = __DATA__;
         `<table class="st"><thead><tr>`
         + `<th>#</th><th>代码</th><th>名称</th><th>申万行业</th><th>参考价</th>`
         + `<th>目标股数(整手)</th><th>预计金额(占总仓)</th><th>PE(3YΔ)</th><th>股息率</th>`
-        + `<th>3Y ROE</th><th>年化波动</th><th>1Y最大回撤</th><th>操作</th>`
+        + `<th>3Y FCF</th><th>扣非(3Y复合)</th><th>3Y ROE</th><th>年化波动</th><th>1Y最大回撤</th><th>操作</th>`
         + `</tr></thead><tbody>${rows}</tbody></table>`;
 
       const perStockTotPct = (hlPct * Math.min(maxSingleFrac, 1.0 / n)).toFixed(1);
       guideEl.innerHTML =
-        `<strong style="color:var(--text)">🛒 买入与调仓说明（Div10 v2.2）：</strong><br>`
+        `<strong style="color:var(--text)">🛒 买入与调仓说明（Div10 v2.3）：</strong><br>`
         + `1. <b>其余 5 只买场内 ETF</b>：纳指ETF (<code>513100</code>，交易前核对实时溢价)、中证500ETF (<code>510500</code>)、黄金ETF (<code>518880</code>)、国债ETF (<code>511010</code>)、货基/短融ETF (<code>511880</code> / <code>511360</code>) 按上方百分比买入。<br>`
         + `2. <b>红利低波仓位买这 ${n} 只股票</b>：单股不超过红利组合的 <b>${(maxSingleFrac*100).toFixed(0)}%</b>（当前每只约占总资金 <b>${perStockTotPct}%</b>）；若未来某期达标个股不足 7 只，剩余资金直接买 <code>511360/511880</code>，不放宽标准凑数。<br>`
         + `3. <b>何时换股</b>：仅每年 <b>4 月底、10 月底</b> 财报季结束后复筛换股（一年 2 次），平时锁定名单不追涨杀跌；已有持仓在 Top-20 缓冲内优先保留（减少不必要换手与红利税）。<br>`
-        + `4. <b>何时加减仓</b>：仅当上方红利低波仓位档位（<b>${lvls}</b>，缓冲区间 ±${div10.deadband || 11}%，≤${div10.emergency_exit || 5}% 直接清仓）发生<b>切档</b>时（历史年均约 <b>1.8 次</b>），对持仓股票等比例减半、清仓或买回。<br>`
+        + `4. <b>何时加减仓</b>：仅当上方红利低波仓位档位（<b>${lvls}</b>，缓冲区间 ±${div10.deadband || 11}%，≤${div10.emergency_exit || 5}% 直接清仓）发生<b>切档</b>时（历史年均约 <b>1.7 次</b>），对持仓股票等比例减半、清仓或买回。<br>`
         + `5. <b>红利税优化</b>：A 股分红后持股 ≤1 月卖补税 20%、1 月~1 年卖补税 10%、满 1 年免税（FIFO）。触发 32%→16% 减半时，<b>优先卖出「持股已满 1 年」或「当年尚未除权」的个股</b>；单次最坏按 10% 计税约 ¥660（占 100 万仅 0.066%），远低于 ETF 每年固定 0.60% 管理托管费（¥1,920/年）。`;
     };
     _syncDiv10Fn = renderDiv10;
@@ -1444,7 +1446,7 @@ def main():
 
     cfg = load_config(PROJ / "config" / "strategy_v4_8.yaml")
     data = _build_data(cfg)
-    data["meta"]["version_note"] = "v4.8 生产版（6-ETF 防御切换 + Div10 v2.2 精选红利，单股≤15% + 513100 T-2 溢价减仓）"
+    data["meta"]["version_note"] = "v4.8 生产版（6-ETF 防御切换 + Div10 v2.3 精选红利，单股≤15% + 513100 T-2 溢价减仓）"
 
     out_dir = PROJ / "dashboard"
     out_dir.mkdir(parents=True, exist_ok=True)

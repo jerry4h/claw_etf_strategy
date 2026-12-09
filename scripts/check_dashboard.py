@@ -300,12 +300,12 @@ def main() -> int:
             if not isinstance(d10_live, dict) or not isinstance(d10_live.get("picks"), list):
                 issues.append("div10_live 缺失或 picks 非列表")
             else:
-                if d10_live.get("version") != "2.2":
-                    issues.append(f"div10_live.version={d10_live.get('version')} != 2.2")
+                if d10_live.get("version") != "2.3":
+                    issues.append(f"div10_live.version={d10_live.get('version')} != 2.3")
                 if not d10_live.get("max_single_pct") or d10_live["max_single_pct"] > 20.0:
                     issues.append(f"div10_live.max_single_pct 非法: {d10_live.get('max_single_pct')}")
             if not issues:
-                print("[PASS] 15. 仓位数据结构完整（本周/下周 6 只齐全 + Div10 v2.2 清单合法, 合计100%, 日期一致）")
+                print("[PASS] 15. 仓位数据结构完整（本周/下周 6 只齐全 + Div10 v2.3 清单合法, 合计100%, 日期一致）")
             else:
                 print(f"[FAIL] 15. 仓位数据结构: {'; '.join(issues)}")
                 failed += 1

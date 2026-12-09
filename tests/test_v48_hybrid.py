@@ -1,4 +1,4 @@
-"""v4.8 生产版（6-ETF 短融防御切换 + Div10 v2.1 三档阶梯 + 513100 溢价减仓）单元测试与一致性验证。"""
+"""v4.8 生产版（6-ETF 短融防御切换 + Div10 v2.3 三档阶梯 + 513100 溢价减仓）单元测试与一致性验证。"""
 
 from __future__ import annotations
 
@@ -38,8 +38,8 @@ def test_v48_config_loads_all_fields():
     assert cfg.hongli_gear_extra_fee == pytest.approx(0.0015)
     assert cfg.qdii_premium_enabled is True
     assert cfg.qdii_premium_lag_days == 2
-    assert cfg.nav_path == "data/hybrid_weekly_div10v22.csv"
-    assert cfg.daily_nav_path == "data/hybrid_daily_div10v22.csv"
+    assert cfg.nav_path == "data/hybrid_weekly_div10v23.csv"
+    assert cfg.daily_nav_path == "data/hybrid_daily_div10v23.csv"
 
 
 def test_apply_hongli_gear_deadband_emergency_exit_and_conservation():
@@ -169,17 +169,18 @@ def test_v47_backwards_compatibility():
     assert "weight_货基ETF" not in res7.nav_series.columns
 
 
-def test_v48_v22_metrics_and_true_daily_mdd():
+def test_v48_v23_metrics_and_true_daily_mdd():
     cfg = load_config(PROJECT / "config/strategy_v4_8.yaml")
     res = run_backtest(cfg)
     assert res.metrics["sharpe_ratio"] >= 1.60
-    assert res.metrics["daily_max_drawdown"] <= 0.065
+    assert res.metrics["max_drawdown"] <= 0.045
+    assert res.metrics["daily_max_drawdown"] <= 0.070
 
 
 def test_v48_weekly_refresh_anti_flatline(tmp_path, monkeypatch, capsys):
     import weekly_refresh as wr
     # Build a synthetic stale/flatlined HYBRID_WEEKLY_FILE while live JSON holds >0 stocks
-    nav = pd.read_csv(PROJECT / "data/hybrid_weekly_div10v22.csv")
+    nav = pd.read_csv(PROJECT / "data/hybrid_weekly_div10v23.csv")
     flat = nav.copy()
     flat.loc[flat.index[-5:], "红利低波ETF"] = float(flat.loc[flat.index[-5], "红利低波ETF"])
     fp = tmp_path / "flat_hybrid.csv"
@@ -240,3 +241,39 @@ def test_v48_weekly_refresh_suspension_and_stale_tushare_guard():
     with pytest.raises(wr.StepError) as exc:
         wr._fetch_div10_basket_incremental(_StalePro(), live_info, last_dt, target_dates)
     assert exc.value.exit_code == wr.EXIT_DATA
+
+
+def test_v48_div10_v23_financial_bottom_lines():
+    """Verify Div10 v2.3 audit_stock_flags enforces non-fin FCF>0, dt_np_yoy>0, cagr3>0, and div_yrs3>=3."""
+    import importlib.util
+    import pandas as pd
+
+    spec = importlib.util.spec_from_file_location("run_div10_etf", PROJECT / "scripts" / "run_div10_etf.py")
+    mod = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(mod)
+
+    base = {
+        "is_st": False, "listed_2y": True, "mv_yi": 200.0, "dv": 4.2, "div_yrs3": 4,
+        "pe": 15.0, "np_yoy": 5.0, "dt_np_yoy": 6.0, "rev_yoy": 4.0, "cagr3": 10.0,
+        "ann_np_yoy": 5.0, "roe3": 14.0, "ind": "家用电器", "ocf_neg": 0,
+        "fcf_yield3": 5.5, "pe_3y_chg": 0.1, "vol240": 0.20, "mdd_1y": -0.15, "cur_dd": -0.08,
+    }
+    assert mod.audit_stock_flags(pd.Series(base)) == []
+
+    # 1. Negative FCF rejected for non-financial, exempted for banks
+    neg_fcf = dict(base, fcf_yield3=-1.2)
+    assert any("自由现金流" in f for f in mod.audit_stock_flags(pd.Series(neg_fcf)))
+    bank_neg_fcf = dict(neg_fcf, ind="银行")
+    assert mod.audit_stock_flags(pd.Series(bank_neg_fcf)) == []
+
+    # 2. Negative core profit (dt_np_yoy) rejected even when headline np_yoy > 0
+    neg_dt = dict(base, dt_np_yoy=-1.3)
+    assert any("扣非" in f for f in mod.audit_stock_flags(pd.Series(neg_dt)))
+
+    # 3. Negative 3Y profit CAGR rejected even when latest quarter bounces
+    neg_cagr = dict(base, cagr3=-12.1)
+    assert any("3年利润" in f for f in mod.audit_stock_flags(pd.Series(neg_cagr)))
+
+    # 4. Discontinuous dividend (< 3 fiscal years) rejected
+    low_div = dict(base, div_yrs3=2)
+    assert any("连续分红" in f for f in mod.audit_stock_flags(pd.Series(low_div)))

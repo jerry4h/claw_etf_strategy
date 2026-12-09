@@ -1,12 +1,13 @@
 #!/usr/bin/env python3
 """
-Personal-DivLowVol-10 v2.2 (严格筛选 · 无放宽回退 · 单股上限15% · 剩余预算配置短融/货基)
+Personal-DivLowVol-10 v2.3 (严格筛选 · 无放宽回退 · 单股上限15% · 剩余预算配置短融/货基)
 ================================================================================
 统一实盘与回测唯一真源 (Single Source of Truth)：
-  1. 严格门槛（无 FB1/FB2 放宽回退）：
+  1. 严格门槛（无放宽回退）：
      - 非 ST/退市、上市 ≥ 730 天、总市值 ≥ 100 亿、股息率 (dv_ttm.fillna(dv_ratio)) ≥ 2.8%、0 < PE < 35
-     - 双正增长：最新 PIT 财报 营收同比 > 0% 且 归母净利同比 > 0%，上期完整年报净利同比 ≥ -10%
-     - 基本面质量：3 年平均 ROE ≥ 10%，非金融企业近 3 年经营现金流为负的年数 < 2
+     - 连续分红：近 3 个完整财年连续实施现金分红（div_yrs3 ≥ 3）
+     - 真实增长：最新 PIT 财报 营收同比 > 0%、归母净利同比 > 0%、扣非净利同比 > 0%、近 3 年利润复合增速 > 0%，上期完整年报净利同比 ≥ -10%
+     - 基本面质量：3 年平均 ROE ≥ 10%；非金融企业近 3 年经营现金流为负的年数 < 2 且近 3 年平均自由现金流（OCF − CapEx）> 0
      - 估值与周期过滤：剔除强周期申万一级行业、剔除 (3Y ΔPE > +70% 且 DV < 3.8%) 泡沫股
      - 低波动与低回撤（250 交易日窗口）：Vol250 ≤ 26%、近 1 年最大回撤 > -28%、距 1 年高点回撤 > -20%
   2. 综合打分（含 20% 抗 PE 膨胀因子）：
@@ -14,7 +15,7 @@ Personal-DivLowVol-10 v2.2 (严格筛选 · 无放宽回退 · 单股上限15% �
   3. 组合构建与仓位上限规则（V2 · 单股≤15%）：
      - 至多选 10 只、单申万一级行业 ≤ 3 只、Top-20 持仓缓冲防无谓换手
      - 单股权重上限 = min(15%, 1 / k)（对应 32% 宏观档位下占总资金 ≤ 4.8%）：
-       * k >= 7 只：红利组合满仓股票（如 10 只各 10%，7 只各 14.3%）
+       * k >= 7 只：红利组合满仓股票（如 8 只各 12.5%，10 只各 10%）
        * 1 <= k <= 6 只：股票仓位为 k × 15%，余下 (1 - k × 15%) 自动配置短融/货基 ETF
        * k == 0 只：红利组合全部配置短融/货基 ETF（不放宽标准凑数）
 """
@@ -25,7 +26,6 @@ import json
 from pathlib import Path
 import numpy as np
 import pandas as pd
-import pyarrow.parquet as pq
 
 RAW_DIR = Path("/home/ubuntu/ashare_qdlv20/data/raw")
 CYCLICAL_L1 = {
@@ -34,19 +34,19 @@ CYCLICAL_L1 = {
 }
 
 
-def load_live_panel(raw_dir: Path, as_of: str | None = None):
+def build_live_panel(raw_dir: Path = RAW_DIR, as_of: str | None = None):
+    import pyarrow.parquet as pq
     su = pd.read_parquet(raw_dir / "stock_universe.parquet").drop_duplicates("ts_code").set_index("ts_code")
     sw_df = pd.read_parquet(raw_dir / "sw_industry_pit.parquet")
     nc = pd.read_parquet(raw_dir / "namechange.parquet")
-    cal = pd.read_parquet(raw_dir / "trade_cal.parquet")
-    cal["cal_date"] = cal["cal_date"].astype(str)
-    open_dts = sorted(cal[cal["is_open"] == 1]["cal_date"].tolist())
+    tc = pd.read_parquet(raw_dir / "trade_cal.parquet")
+    open_days = sorted(tc.loc[tc["is_open"].astype(int) == 1, "cal_date"].astype(str).tolist())
 
-    d_probe = pd.read_parquet(raw_dir / "daily.parquet", columns=["trade_date"])
-    max_dt = str(d_probe["trade_date"].astype(str).max())
-    live_date = as_of if (as_of and as_of <= max_dt) else max_dt
-    open_upto = [d for d in open_dts if d <= live_date]
-    # Exact 251 trading bars for 250-return trailing window (bit-for-bit identical to backtest)
+    d_dates = pd.read_parquet(raw_dir / "daily.parquet", columns=["trade_date"])["trade_date"].astype(str)
+    latest_data_date = d_dates.max()
+    live_date = min(as_of, latest_data_date) if as_of else latest_data_date
+
+    open_upto = [d for d in open_days if d <= live_date]
     win_start = open_upto[-251] if len(open_upto) >= 251 else open_upto[0]
 
     daily = pd.read_parquet(
@@ -132,7 +132,6 @@ def load_live_panel(raw_dir: Path, as_of: str | None = None):
     df["cur_dd"] = cur_dd_live.reindex(df.index)
     df["mdd_1y"] = mdd1y_live.reindex(df.index)
     df["name"] = su["name"].reindex(df.index).fillna("")
-    # Strict PIT SW industry (matches backtest bit-for-bit, zero post-hoc leakage)
     df["ind"] = sw_live.reindex(df.index).fillna("其他")
     ld = su["list_date"].reindex(df.index).astype(str)
     df["listed_2y"] = (pd.to_datetime(live_date) - pd.to_datetime(ld, errors="coerce")).dt.days >= 730
@@ -140,46 +139,145 @@ def load_live_panel(raw_dir: Path, as_of: str | None = None):
     pe_3y = pd.to_numeric(d3[pe_col], errors="coerce").reindex(df.index) if pe_col in d3.columns else pd.Series(np.nan, index=df.index)
     df["pe_3y_chg"] = np.where((pe_3y > 0) & (df["pe"] > 0), df["pe"] / pe_3y - 1.0, np.nan)
 
+    # 1. fina_indicator (strict PIT: ann_date <= live_date)
     f_schema = pq.read_schema(raw_dir / "fina_indicator.parquet").names
-    need_f = [c for c in ["ts_code", "ann_date", "end_date", "roe", "roe_dt", "netprofit_yoy", "or_yoy", "ocfps"] if c in f_schema]
+    need_f = [c for c in ["ts_code", "ann_date", "end_date", "roe", "roe_dt", "netprofit_yoy", "dt_netprofit_yoy", "or_yoy", "ocfps"] if c in f_schema]
     fina = pd.read_parquet(raw_dir / "fina_indicator.parquet", columns=need_f)
     fina["ann_date"] = fina["ann_date"].astype(str)
     fina["end_date"] = fina["end_date"].astype(str)
     fina = fina[(fina["ann_date"].str.len() == 8) & (fina["ann_date"] <= live_date)].sort_values(["ts_code", "ann_date", "end_date"])
     fina_by_code = {k: g for k, g in fina.groupby("ts_code")}
 
-    return live_date, df, fina_by_code
+    # 2. annual cashflow (strict PIT: report_type=='1', end_date ending 1231, ann_date <= live_date)
+    cf_schema = pq.read_schema(raw_dir / "cashflow.parquet").names
+    need_cf = [c for c in ["ts_code", "ann_date", "end_date", "report_type", "n_cashflow_act", "c_pay_acq_const_fiolta", "free_cashflow"] if c in cf_schema]
+    cf = pd.read_parquet(raw_dir / "cashflow.parquet", columns=need_cf)
+    cf["ann_date"] = cf["ann_date"].astype(str)
+    cf["end_date"] = cf["end_date"].astype(str)
+    cf = cf[(cf["ann_date"].str.len() == 8) & (cf["ann_date"] <= live_date) & (cf["end_date"].str.endswith("1231"))]
+    if "report_type" in cf.columns:
+        cf = cf[cf["report_type"].astype(str) == "1"]
+    cf = cf.sort_values(["ts_code", "end_date", "ann_date"])
+    cf_by_code = {k: g for k, g in cf.groupby("ts_code")}
+
+    # 3. annual income (strict PIT: report_type=='1', end_date ending 1231, ann_date <= live_date)
+    inc_schema = pq.read_schema(raw_dir / "income.parquet").names
+    need_inc = [c for c in ["ts_code", "ann_date", "end_date", "report_type", "n_income_attr_p", "n_income"] if c in inc_schema]
+    inc = pd.read_parquet(raw_dir / "income.parquet", columns=need_inc)
+    inc["ann_date"] = inc["ann_date"].astype(str)
+    inc["end_date"] = inc["end_date"].astype(str)
+    inc = inc[(inc["ann_date"].str.len() == 8) & (inc["ann_date"] <= live_date) & (inc["end_date"].str.endswith("1231"))]
+    if "report_type" in inc.columns:
+        inc = inc[inc["report_type"].astype(str) == "1"]
+    inc = inc.sort_values(["ts_code", "end_date", "ann_date"])
+    inc_by_code = {k: g for k, g in inc.groupby("ts_code")}
+
+    # 4. dividend continuity (strict PIT: implemented cash dividend, eff_ann <= live_date)
+    dv_schema = pq.read_schema(raw_dir / "dividend.parquet").names
+    need_dv = [c for c in ["ts_code", "end_date", "ann_date", "imp_ann_date", "div_proc", "cash_div_tax"] if c in dv_schema]
+    dv = pd.read_parquet(raw_dir / "dividend.parquet", columns=need_dv)
+    dv["end_date"] = dv["end_date"].astype(str)
+    eff_col = dv["imp_ann_date"].fillna(dv["ann_date"]) if "imp_ann_date" in dv.columns else dv["ann_date"]
+    dv["eff_ann"] = eff_col.astype(str)
+    dv = dv[(dv["div_proc"].astype(str) == "实施") & (dv["cash_div_tax"].fillna(0) > 0) & (dv["eff_ann"].str.len() == 8) & (dv["eff_ann"] <= live_date)]
+    dv["fy"] = pd.to_numeric(dv["end_date"].str[:4], errors="coerce")
+    dv_by_code = {k: g for k, g in dv.groupby("ts_code")}
+
+    aux_by_code = {
+        "cf": cf_by_code,
+        "inc": inc_by_code,
+        "dv": dv_by_code,
+        "live_yr": int(live_date[:4]),
+    }
+    return live_date, df, fina_by_code, aux_by_code
 
 
-def attach_financials(df: pd.DataFrame, fina_by_code: dict) -> pd.DataFrame:
+def attach_financials(df: pd.DataFrame, fina_by_code: dict, aux_by_code: dict | None = None) -> pd.DataFrame:
     df = df.copy()
-    roe3_l, np_l, rev_l, ocf_l, ann_np_l, rpt_l = [], [], [], [], [], []
+    aux = aux_by_code or {}
+    cf_by_code = aux.get("cf", {})
+    inc_by_code = aux.get("inc", {})
+    dv_by_code = aux.get("dv", {})
+    live_yr = int(aux.get("live_yr", 2026))
+
+    roe3_l, np_l, dt_np_l, rev_l, ocf_l, ann_np_l, rpt_l = [], [], [], [], [], [], []
+    fcf_y3_l, cagr3_l, div_yrs3_l = [], [], []
+
     for code in df.index:
         fg = fina_by_code.get(code)
         if fg is None or len(fg) == 0:
-            roe3_l.append(np.nan); np_l.append(np.nan); rev_l.append(np.nan); ocf_l.append(0); ann_np_l.append(np.nan); rpt_l.append("")
-            continue
-        latest = fg.sort_values(["end_date", "ann_date"]).iloc[-1]
-        np_yoy = latest["netprofit_yoy"] if "netprofit_yoy" in latest else np.nan
-        rev_yoy = latest["or_yoy"] if "or_yoy" in latest else np.nan
-        rpt_l.append(str(latest["end_date"]))
-        ann = fg[fg["end_date"].str.endswith("1231")].drop_duplicates("end_date", keep="last").sort_values("end_date").tail(3)
-        if len(ann) >= 2:
-            r_col = "roe_dt" if ("roe_dt" in ann.columns and ann["roe_dt"].notna().sum() >= 2) else "roe"
-            roe3 = ann[r_col].mean()
-            ocf_neg = int((ann["ocfps"] < 0).sum()) if "ocfps" in ann.columns else 0
-            ann_np = ann["netprofit_yoy"].iloc[-1]
+            roe3_l.append(np.nan); np_l.append(np.nan); dt_np_l.append(np.nan)
+            rev_l.append(np.nan); ocf_l.append(0); ann_np_l.append(np.nan); rpt_l.append("")
         else:
-            roe3 = latest["roe"]
-            ocf_neg = 0
-            ann_np = np.nan
-        roe3_l.append(roe3); np_l.append(np_yoy); rev_l.append(rev_yoy); ocf_l.append(ocf_neg); ann_np_l.append(ann_np)
+            latest = fg.sort_values(["end_date", "ann_date"]).iloc[-1]
+            np_yoy = float(latest["netprofit_yoy"]) if ("netprofit_yoy" in latest and pd.notna(latest["netprofit_yoy"])) else np.nan
+            dt_np_yoy = float(latest["dt_netprofit_yoy"]) if ("dt_netprofit_yoy" in latest and pd.notna(latest["dt_netprofit_yoy"])) else np_yoy
+            rev_yoy = float(latest["or_yoy"]) if ("or_yoy" in latest and pd.notna(latest["or_yoy"])) else np.nan
+            rpt_l.append(str(latest["end_date"]))
+            ann = fg[fg["end_date"].str.endswith("1231")].drop_duplicates("end_date", keep="last").sort_values("end_date").tail(3)
+            if len(ann) >= 2:
+                r_col = "roe_dt" if ("roe_dt" in ann.columns and ann["roe_dt"].notna().sum() >= 2) else "roe"
+                roe3 = float(ann[r_col].mean())
+                ocf_neg = int((ann["ocfps"] < 0).sum()) if "ocfps" in ann.columns else 0
+                ann_np = float(ann["netprofit_yoy"].iloc[-1]) if pd.notna(ann["netprofit_yoy"].iloc[-1]) else np.nan
+            else:
+                roe3 = float(latest["roe"]) if pd.notna(latest["roe"]) else np.nan
+                ocf_neg = 0
+                ann_np = np.nan
+            roe3_l.append(roe3); np_l.append(np_yoy); dt_np_l.append(dt_np_yoy)
+            rev_l.append(rev_yoy); ocf_l.append(ocf_neg); ann_np_l.append(ann_np)
+
+        # Free Cash Flow 3Y yield (non-financial true FCF = OCF - CapEx)
+        mv_yi = df.loc[code, "mv_yi"] if "mv_yi" in df.columns else np.nan
+        mv_yuan = float(mv_yi) * 1e8 if pd.notna(mv_yi) else np.nan
+        cg = cf_by_code.get(code)
+        fcf_vals = []
+        if cg is not None and len(cg) > 0:
+            csub = cg.drop_duplicates("end_date", keep="last").sort_values("end_date").tail(3)
+            for _, cr in csub.iterrows():
+                o = cr.get("n_cashflow_act", np.nan)
+                capex = cr.get("c_pay_acq_const_fiolta", np.nan)
+                f_raw = cr.get("free_cashflow", np.nan)
+                if pd.notna(o):
+                    if pd.notna(capex):
+                        fcf_vals.append(float(o) - float(capex))
+                    elif pd.notna(f_raw):
+                        fcf_vals.append(float(f_raw))
+        fcf_y3 = (np.mean(fcf_vals) / mv_yuan * 100.0) if (len(fcf_vals) >= 2 and pd.notna(mv_yuan) and mv_yuan > 0) else np.nan
+        fcf_y3_l.append(fcf_y3)
+
+        # 3Y annual net profit CAGR
+        ig = inc_by_code.get(code)
+        cagr3 = np.nan
+        if ig is not None and len(ig) > 0:
+            isub = ig.drop_duplicates("end_date", keep="last").sort_values("end_date").tail(4)
+            np_col = "n_income_attr_p" if ("n_income_attr_p" in isub.columns and isub["n_income_attr_p"].notna().sum() >= 3) else "n_income"
+            np_all = isub[np_col].dropna().astype(float).tolist()
+            if len(np_all) >= 4 and np_all[-4] > 0 and np_all[-1] > 0:
+                cagr3 = ((np_all[-1] / np_all[-4]) ** (1.0 / 3.0) - 1.0) * 100.0
+            elif len(np_all) >= 3 and np_all[-3] > 0 and np_all[-1] > 0:
+                cagr3 = ((np_all[-1] / np_all[-3]) ** (1.0 / 2.0) - 1.0) * 100.0
+        cagr3_l.append(cagr3)
+
+        # Continuous cash dividend years in past 3+ completed fiscal years
+        dg = dv_by_code.get(code)
+        if dg is not None and len(dg) > 0:
+            dsub = dg[(dg["fy"] >= live_yr - 4) & (dg["fy"] <= live_yr - 1)]
+            div_y3 = int(dsub["fy"].nunique())
+        else:
+            div_y3 = 0
+        div_yrs3_l.append(div_y3)
+
     df["roe3"] = roe3_l
     df["np_yoy"] = np_l
+    df["dt_np_yoy"] = dt_np_l
     df["rev_yoy"] = rev_l
     df["ocf_neg"] = ocf_l
     df["ann_np_yoy"] = ann_np_l
     df["latest_rpt"] = rpt_l
+    df["fcf_yield3"] = fcf_y3_l
+    df["cagr3"] = cagr3_l
+    df["div_yrs3"] = div_yrs3_l
     return df
 
 
@@ -189,17 +287,26 @@ def audit_stock_flags(row: pd.Series, mv_min: float = 100.0, dv_min: float = 2.8
     if not row["listed_2y"]: flags.append("上市不足2年")
     if pd.isna(row["mv_yi"]) or row["mv_yi"] < mv_min: flags.append(f"市值<{mv_min:.0f}亿")
     if pd.isna(row["dv"]) or row["dv"] < dv_min: flags.append(f"股息率<{dv_min:.1f}%")
+    if int(row.get("div_yrs3", 0) or 0) < 3: flags.append("连续分红不足3年")
     if pd.isna(row["pe"]) or row["pe"] <= 0 or row["pe"] >= 35: flags.append("PE异常/偏贵")
     if pd.isna(row["np_yoy"]) or row["np_yoy"] <= 0.0: flags.append(f"净利未正增({row['np_yoy']:.1f}%)" if pd.notna(row["np_yoy"]) else "净利缺失")
+    dt_np = row.get("dt_np_yoy", row["np_yoy"])
+    if pd.isna(dt_np) or dt_np <= 0.0: flags.append(f"扣非未正增({dt_np:.1f}%)" if pd.notna(dt_np) else "扣非缺失")
     if pd.isna(row["rev_yoy"]) or row["rev_yoy"] <= 0.0: flags.append(f"营收未正增({row['rev_yoy']:.1f}%)" if pd.notna(row["rev_yoy"]) else "营收缺失")
-    if pd.notna(row["ann_np_yoy"]) and row["ann_np_yoy"] < -10.0: flags.append(f"上年报暴雷({row['ann_np_yoy']:.1f}%)")
+    cagr3 = row.get("cagr3", np.nan)
+    if pd.isna(cagr3) or cagr3 <= 0.0: flags.append(f"3年利润未正增({cagr3:.1f}%)" if pd.notna(cagr3) else "3年利润增速缺失")
+    if pd.notna(row["ann_np_yoy"]) and row["ann_np_yoy"] < -10.0: flags.append(f"上年报下滑({row['ann_np_yoy']:.1f}%)")
     if pd.isna(row["roe3"]) or row["roe3"] < 10.0: flags.append("3Y_ROE<10%")
     is_fin = any(k in str(row["ind"]) for k in ("银行", "非银", "保险", "证券"))
-    if (not is_fin) and row["ocf_neg"] >= 2: flags.append("现金流连续为负")
-    if pd.notna(row["pe_3y_chg"]) and row["pe_3y_chg"] > 0.70 and row["dv"] < 3.8: flags.append("估值透支泡沫")
+    if not is_fin:
+        if row["ocf_neg"] >= 2: flags.append("经营现金流连续为负")
+        fcf_y3 = row.get("fcf_yield3", np.nan)
+        if pd.isna(fcf_y3) or fcf_y3 <= 0.0:
+            flags.append(f"3年自由现金流为负({fcf_y3:.1f}%)" if pd.notna(fcf_y3) else "自由现金流缺失")
+    if pd.notna(row["pe_3y_chg"]) and row["pe_3y_chg"] > 0.70 and row["dv"] < 3.8: flags.append("估值透支")
     if str(row["ind"]) in CYCLICAL_L1: flags.append(f"强周期({row['ind']})")
     if pd.isna(row["vol240"]) or row["vol240"] > 0.26: flags.append("波动率>26%")
-    if pd.isna(row["mdd_1y"]) or row["mdd_1y"] <= -0.28: flags.append(f"近1年大坑({row['mdd_1y']*100:.0f}%)" if pd.notna(row["mdd_1y"]) else "回撤缺失")
+    if pd.isna(row["mdd_1y"]) or row["mdd_1y"] <= -0.28: flags.append(f"近1年深跌({row['mdd_1y']*100:.0f}%)" if pd.notna(row["mdd_1y"]) else "回撤缺失")
     if pd.isna(row["cur_dd"]) or row["cur_dd"] <= -0.20: flags.append(f"距高点深跌({row['cur_dd']*100:.0f}%)" if pd.notna(row["cur_dd"]) else "回撤缺失")
     return flags
 
@@ -266,32 +373,30 @@ def allocate_budget_safe_lots(
 
 
 def main():
-    ap = argparse.ArgumentParser(description="Personal-DivLowVol-10 v2.2 (严格筛选 · 无放宽回退 · 单股上限15%)")
+    ap = argparse.ArgumentParser(description="Personal-DivLowVol-10 v2.3 (严格筛选 · 无放宽回退 · 单股上限15%)")
     ap.add_argument("--capital", type=float, default=320000.0, help="红利组合预算 (元), 如100万总资金按32%%满配填 320000")
-    ap.add_argument("--holdings", type=str, default="002807.SZ", help="当前持仓股票代码(逗号分隔)")
-    ap.add_argument("--n-stocks", type=int, default=10, help="目标最多持股数, 默认 10")
-    ap.add_argument("--max-ind", type=int, default=3, help="单申万一级行业最大持股数, 默认 3")
+    ap.add_argument("--holdings", type=str, default="", help="当前已持有股票代码, 逗号分隔, 如 002807.SZ")
+    ap.add_argument("--n-stocks", type=int, default=10, help="目标持股数量上限, 默认 10")
+    ap.add_argument("--max-ind", type=int, default=3, help="单申万一级行业持股上限, 默认 3")
     ap.add_argument("--max-single", type=float, default=0.15, help="单股占红利组合权重上限, 默认 0.15 (15%%, 7股即可满配)")
-    ap.add_argument("--mv-min", type=float, default=100.0, help="最小总市值(亿元), 默认 100")
-    ap.add_argument("--dv-min", type=float, default=2.8, help="最小股息率(%%), 默认 2.8")
-    ap.add_argument("--buf-rank", type=int, default=20, help="已有持仓保留缓冲排名, 默认 20")
-    ap.add_argument("--as-of", type=str, default=None, help="历史回放日期 YYYYMMDD")
-    ap.add_argument("--export-json", type=str, default=None, help="导出JSON路径")
+    ap.add_argument("--buf-rank", type=int, default=20, help="已有持仓保留缓冲排名, 默认 Top-20")
+    ap.add_argument("--mv-min", type=float, default=100.0, help="最低市值(亿元), 默认 100")
+    ap.add_argument("--dv-min", type=float, default=2.8, help="最低股息率(%%), 默认 2.8")
+    ap.add_argument("--as-of", type=str, default=None, help="可选基准日 YYYYMMDD, 默认最新")
+    ap.add_argument("--export-json", type=str, default="", help="导出 JSON 清单路径")
     args = ap.parse_args()
 
-    holdings = [c.strip().upper() for c in args.holdings.split(",") if c.strip()]
-    live_date, df_all, fina_by_code = load_live_panel(RAW_DIR, as_of=args.as_of)
+    holdings = [x.strip().upper() for x in args.holdings.split(",") if x.strip()]
+    live_date, df_all, fina_by_code, aux_by_code = build_live_panel(RAW_DIR, as_of=args.as_of)
 
-    # Exact pre-filter matching build_v22_strict.py (NO .head(500) truncation!)
     pre_mask = (
         (~df_all["is_st"]) & df_all["listed_2y"] &
-        (df_all["mv_yi"] >= min(80.0, args.mv_min)) &
-        (df_all["dv"] >= min(2.0, args.dv_min)) &
-        (df_all["pe"] > 0) & (df_all["pe"] < 38.0)
+        (df_all["mv_yi"] >= max(50.0, args.mv_min - 20.0)) &
+        (df_all["dv"] >= max(1.5, args.dv_min - 1.0)) &
+        (df_all["pe"] > 0) & (df_all["pe"] < 40.0)
     )
-    cand_idx = df_all[pre_mask].index.tolist()
-    inspect_idx = list(dict.fromkeys(cand_idx + [c for c in holdings if c in df_all.index]))
-    panel = attach_financials(df_all.loc[inspect_idx], fina_by_code)
+    inspect_idx = df_all.index[pre_mask].union(pd.Index([c for c in holdings if c in df_all.index]))
+    panel = attach_financials(df_all.loc[inspect_idx], fina_by_code, aux_by_code)
 
     panel["flags"] = [audit_stock_flags(row, mv_min=args.mv_min, dv_min=args.dv_min) for _, row in panel.iterrows()]
     clean = panel[panel["flags"].map(len) == 0].copy()
@@ -329,13 +434,13 @@ def main():
     target_eq_frac = min(1.0, n_pick * args.max_single) if n_pick > 0 else 0.0
     cash_park_frac = max(0.0, 1.0 - target_eq_frac)
 
-    print("=" * 124)
+    print("=" * 136)
     print(
-        f" Personal-DivLowVol-10 v2.2 (严格筛选 · 单股≤{args.max_single*100:.0f}%) | 基准日: {live_date} "
+        f" Personal-DivLowVol-10 v2.3 (严格筛选 · 4条财务底线 · 单股≤{args.max_single*100:.0f}%) | 基准日: {live_date} "
         f"| 红利组合预算: ¥{args.capital:,.0f} | 达标池: {len(clean)}只 -> 入选: {n_pick}只 "
         f"(股票 {target_eq_frac*100:.0f}% / 短融停泊 {cash_park_frac*100:.0f}%)"
     )
-    print("=" * 124)
+    print("=" * 136)
 
     if holdings:
         print("\n[1] 当前持仓检查:")
@@ -346,9 +451,11 @@ def main():
             r = panel.loc[c]
             fl = r["flags"]
             rk = int(clean.loc[c, "rank"]) if c in clean.index else -1
-            status = "PASS -> 保留持有" if c in picked else ("PASS(池内候补)" if len(fl) == 0 else f"触发红线 -> 建议剔除 ({', '.join(fl)})")
+            status = "PASS -> 保留持有" if c in picked else ("PASS(池内候补)" if len(fl) == 0 else f"触发淘汰 -> 建议剔除 ({', '.join(fl)})")
             p3 = f"{r['pe_3y_chg']*100:+.0f}%" if pd.notna(r["pe_3y_chg"]) else "N/A"
-            print(f"  - {c} {r['name']:8s} ({r['ind']:4s}) | 价={r['close']:6.2f} PE={r['pe']:5.2f}({p3}) DV={r['dv']:4.2f}% ROE3={r['roe3']:4.1f}% Rev={r['rev_yoy']:+5.1f}% NP={r['np_yoy']:+5.1f}% Vol={r['vol240']*100:4.1f}% 1YDD={r['mdd_1y']*100:5.1f}% | 排名={rk if rk>0 else '淘汰'} | {status}")
+            fcf_s = f"{r['fcf_yield3']:+.1f}%" if pd.notna(r["fcf_yield3"]) else "N/A"
+            cg_s = f"{r['cagr3']:+.1f}%" if pd.notna(r["cagr3"]) else "N/A"
+            print(f"  - {c} {r['name']:8s} ({r['ind']:4s}) | 价={r['close']:6.2f} PE={r['pe']:5.2f}({p3}) DV={r['dv']:4.2f}% FCF={fcf_s} ROE3={r['roe3']:4.1f}% DtNP={r['dt_np_yoy']:+5.1f}% 3Y={cg_s} Vol={r['vol240']*100:4.1f}% | 排名={rk if rk>0 else '淘汰'} | {status}")
 
     lot_map, eq_budget, per_slot = allocate_budget_safe_lots(picked, clean, args.capital, max_single=args.max_single)
     rows_out = []
@@ -359,7 +466,7 @@ def main():
         print(f"    → 红利组合全部资金 (¥{args.capital:,.0f}) 配置短融/货基 ETF (511360.SH / 511880.SH)。")
     else:
         print(f"\n[2] 本期入选 {n_pick} 只严格达标股 (单只目标 ¥{per_slot:,.0f} ≤ {args.max_single*100:.0f}%, 股票预算 ¥{eq_budget:,.0f}, 空位停泊短融 ¥{args.capital - eq_budget:,.0f}):")
-        print(f'{"#":>2s} {"代码":9s} {"名称":8s} {"行业":6s} | {"现价":6s} {"建议股数":7s} {"实际金额":9s} {"占比":5s} | {"PE":5s} {"3YΔPE":6s} {"DV%":5s} {"ROE3%":5s} {"Rev%":6s} {"NP%":6s} {"Vol%":5s} {"1YDD":6s} | {"操作"}')
+        print(f'{"#":>2s} {"代码":9s} {"名称":8s} {"行业":6s} | {"现价":6s} {"建议股数":7s} {"实际金额":9s} {"占比":5s} | {"PE":5s} {"3YΔPE":6s} {"DV%":5s} {"FCF%":6s} {"ROE3%":5s} {"DtNP%":6s} {"3Y%":6s} {"Vol%":5s} | {"操作"}')
         for i, c in enumerate(picked, 1):
             r = clean.loc[c]
             px_c = float(r["close"])
@@ -368,8 +475,13 @@ def main():
             total_used += amt
             act = "保留持有" if c in holdings else "新进买入"
             p3 = f"{r['pe_3y_chg']*100:+5.0f}%" if pd.notna(r["pe_3y_chg"]) else "  N/A"
+            is_fin = any(k in str(r["ind"]) for k in ("银行", "非银", "保险", "证券"))
+            fcf_val = None if (is_fin or pd.isna(r["fcf_yield3"])) else round(float(r["fcf_yield3"]), 1)
+            fcf_s = f"{fcf_val:+5.1f}%" if fcf_val is not None else "   —  "
+            cg_val = round(float(r["cagr3"]), 1) if pd.notna(r["cagr3"]) else None
+            cg_s = f"{cg_val:+5.1f}%" if cg_val is not None else "  N/A "
             w_leg = (amt / args.capital * 100.0) if args.capital > 0 else 0.0
-            print(f"{i:2d} {c:9s} {r['name']:8s} {r['ind']:6s} | {px_c:6.2f} {shares:6d}股 ¥{amt:8,.0f} {w_leg:4.1f}% | {r['pe']:5.2f} {p3:>6s} {r['dv']:5.2f} {r['roe3']:5.1f} {r['rev_yoy']:+6.1f} {r['np_yoy']:+6.1f} {r['vol240']*100:5.1f} {r['mdd_1y']*100:5.1f}% | {act}")
+            print(f"{i:2d} {c:9s} {r['name']:8s} {r['ind']:6s} | {px_c:6.2f} {shares:6d}股 ¥{amt:8,.0f} {w_leg:4.1f}% | {r['pe']:5.2f} {p3:>6s} {r['dv']:5.2f} {fcf_s:>6s} {r['roe3']:5.1f} {r['dt_np_yoy']:+6.1f} {cg_s:>6s} {r['vol240']*100:5.1f} | {act}")
             rows_out.append({
                 "rank": i, "ts_code": c, "name": r["name"], "industry": r["ind"],
                 "close": round(px_c, 2), "shares": shares, "amount": round(amt, 2),
@@ -377,20 +489,27 @@ def main():
                 "pe": round(float(r["pe"]), 2),
                 "pe_3y_chg_pct": round(float(r["pe_3y_chg"]) * 100.0, 1) if pd.notna(r["pe_3y_chg"]) else None,
                 "dv": round(float(r["dv"]), 2),
-                "roe3": round(float(r["roe3"]), 2), "rev_yoy": round(float(r["rev_yoy"]), 2),
-                "np_yoy": round(float(r["np_yoy"]), 2), "vol240": round(float(r["vol240"]) * 100.0, 2),
-                "mdd_1y": round(float(r["mdd_1y"]) * 100.0, 1), "action": act,
+                "fcf_yield3": fcf_val,
+                "roe3": round(float(r["roe3"]), 2),
+                "rev_yoy": round(float(r["rev_yoy"]), 2),
+                "np_yoy": round(float(r["np_yoy"]), 2),
+                "dt_np_yoy": round(float(r["dt_np_yoy"]), 2),
+                "cagr3": cg_val,
+                "div_yrs3": int(r["div_yrs3"]),
+                "vol240": round(float(r["vol240"]) * 100.0, 2),
+                "mdd_1y": round(float(r["mdd_1y"]) * 100.0, 1),
+                "action": act,
             })
 
         sub = clean.loc[picked]
-        print("-" * 124)
+        print("-" * 136)
         print(
             f"组合统计 | 合计建仓: ¥{total_used:,.0f} (股票 {total_used/args.capital*100:.1f}%, "
             f"停泊短融/余留现金 ¥{args.capital - total_used:,.0f}) | 行业数: {sub['ind'].nunique()} ({sub['ind'].value_counts().to_dict()})"
         )
         print(
             f"组合指标 | 等权PE={sub['pe'].mean():.2f}x | 等权股息率={sub['dv'].mean():.2f}% | "
-            f"3Y_ROE={sub['roe3'].mean():.1f}% | Vol240={sub['vol240'].mean()*100:.1f}% | 1Y最大回撤均值={sub['mdd_1y'].mean()*100:.1f}%"
+            f"3Y_ROE={sub['roe3'].mean():.1f}% | 3Y复合增速={sub['cagr3'].mean():+.1f}% | Vol240={sub['vol240'].mean()*100:.1f}% | 1Y最大回撤均值={sub['mdd_1y'].mean()*100:.1f}%"
         )
 
     backups = [c for c in clean.index if c not in picked][:5]
@@ -399,12 +518,12 @@ def main():
         for j, c in enumerate(backups, 1):
             r = clean.loc[c]
             p3 = f"{r['pe_3y_chg']*100:+5.0f}%" if pd.notna(r["pe_3y_chg"]) else "  N/A"
-            print(f"  B{j}. {c} {r['name']:8s} ({r['ind']:6s}) | 价={r['close']:6.2f} PE={r['pe']:5.2f}({p3}) DV={r['dv']:4.2f}% ROE3={r['roe3']:4.1f}% Rev={r['rev_yoy']:+5.1f}% NP={r['np_yoy']:+5.1f}% Vol={r['vol240']*100:4.1f}% 1YDD={r['mdd_1y']*100:5.1f}%")
+            print(f"  B{j}. {c} {r['name']:8s} ({r['ind']:6s}) | 价={r['close']:6.2f} PE={r['pe']:5.2f}({p3}) DV={r['dv']:4.2f}% ROE3={r['roe3']:4.1f}% DtNP={r['dt_np_yoy']:+5.1f}% 3Y={r['cagr3']:+5.1f}% Vol={r['vol240']*100:4.1f}%")
 
     if args.export_json:
         payload = {
-            "version": "2.2",
-            "mode": "V2_strict_no_fallback",
+            "version": "2.3",
+            "mode": "V2_strict_no_fallback_4clean",
             "as_of": live_date,
             "capital": float(args.capital),
             "max_single_pct": round(args.max_single * 100.0, 2),
@@ -413,7 +532,7 @@ def main():
             "target_equity_pct": round(target_eq_frac * 100.0, 2),
             "cash_park_pct": round(cash_park_frac * 100.0, 2),
             "est_buy_fee": round(sum(est_buy_fee(r["amount"]) for r in rows_out), 2),
-            "inception_note": "实盘建仓基准日 2026-12-04（保留已有持仓 002807.SZ，之后按 4 月底/10 月底半年复筛换股）",
+            "inception_note": "实盘建仓基准日 2026-12-04（Div10 v2.3：保留已有持仓 002807.SZ，严格执行非金融FCF>0、扣非>0、3年利润复合>0、连续3年分红，之后按4月底/10月底半年复筛换股）",
             "picks": rows_out,
         }
         Path(args.export_json).write_text(json.dumps(payload, ensure_ascii=False, indent=2), encoding="utf-8")

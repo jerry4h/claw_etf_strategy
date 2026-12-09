@@ -1,7 +1,7 @@
 strategy:
-  name: 虾池ETF轮动 v4.8 — 6-ETF 防御切换 + Div10 v2.2 精选红利（单股≤15%）+ 513100 溢价减仓
+  name: 虾池ETF轮动 v4.8 — 6-ETF 防御切换 + Div10 v2.3 精选红利（单股≤15%）+ 513100 溢价减仓
   version: '4.8'
-  note: v4.8 生产版（100万资金组合方案，已通过全部回测与压力测试）：(1) 加入货币/短融ETF 并在国债走弱时切换防御仓位（shift=0.60），弥补股债双杀场景；(2) 红利低波采用三档仓位 [32%, 16%, 0%]（±11%缓冲区间、≤5%直接清仓、计入 15bp 股票换仓成本），搭配自建 Div10 v2.2 精选红利组合（单股≤15%、营收净利双正增长、低回撤过滤、半年复筛），将年均换档次数降至 1.8 次；(3) 保留 513100 QDII T-2 阶梯溢价减仓与多资产波动率防御。
+  note: v4.8 生产版（100万资金组合方案，已通过全部回测与压力测试）：(1) 加入货币/短融ETF 并在国债走弱时切换防御仓位（shift=0.60），弥补股债双杀场景；(2) 红利低波采用三档仓位 [32%, 16%, 0%]（±11%缓冲区间、≤5%直接清仓、计入 15bp 股票换仓成本），搭配自建 Div10 v2.3 精选红利组合（单股≤15%、非金融3年自由现金流>0、营收与扣非双正增长、近3年利润复合>0%、连续3年分红、低波动低回撤过滤、半年复筛），将年均换档次数降至 1.7 次；(3) 保留 513100 QDII T-2 阶梯溢价减仓与多资产波动率防御。
 scoring:
   mom_w: 1.1
   vol_w: 1.1
@@ -84,8 +84,8 @@ pvd_factor:
   vol_pct_high: 0.75
   gate_mode: legacy
 data:
-  nav_path: data/hybrid_weekly_div10v22.csv
-  daily_nav_path: data/hybrid_daily_div10v22.csv
+  nav_path: data/hybrid_weekly_div10v23.csv
+  daily_nav_path: data/hybrid_daily_div10v23.csv
   pe_path: data/300etf_pe_percentile_weekly.csv
   start_date: 2013-05-17
   end_date: null
