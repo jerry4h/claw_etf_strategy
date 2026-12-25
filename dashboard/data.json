@@ -2,34 +2,34 @@
   "meta": {
     "strategy": "虾池ETF轮动 v4.8 — 6-ETF 防御切换 + Div10 v2.3 精选红利（单股≤15%）+ 513100 溢价减仓",
     "version": "4.8",
-    "generated_at": "2026-12-19 09:35 (UTC+8)",
-    "data_range": "2013-08-30 ~ 2026-12-18",
-    "data_as_of": "2026-12-18",
+    "generated_at": "2026-12-26 07:56 (UTC+8)",
+    "data_range": "2013-08-30 ~ 2026-12-25",
+    "data_as_of": "2026-12-25",
     "data_source": "Tushare",
-    "weeks": 683,
+    "weeks": 684,
     "version_note": "v4.8 生产版（6-ETF 防御切换 + Div10 v2.3 精选红利，单股≤15% + 513100 T-2 溢价减仓）"
   },
   "metrics": {
-    "total_return": 446.6,
-    "annual_return": 13.81,
+    "total_return": 449.12,
+    "annual_return": 13.82,
     "max_drawdown": 6.83,
     "weekly_max_drawdown": 4.32,
     "max_drawdown_granularity": "daily",
     "max_drawdown_date": "2026-03-23",
-    "current_drawdown": 1.05,
-    "sharpe": 1.63,
+    "current_drawdown": 0.6,
+    "sharpe": 1.634,
     "calmar": 2.02,
-    "annual_vol": 6.54,
-    "win_rate": 64.1,
-    "defensive_weeks": 671,
-    "oos_annual_return": 15.21,
-    "oos_sharpe": 1.747
+    "annual_vol": 6.53,
+    "win_rate": 64.2,
+    "defensive_weeks": 672,
+    "oos_annual_return": 15.24,
+    "oos_sharpe": 1.754
   },
   "div10_live": {
     "version": "2.3",
     "mode": "V2_strict_no_fallback_4clean",
-    "as_of": "20261218",
-    "price_as_of": "20261218",
+    "as_of": "20261225",
+    "price_as_of": "20261225",
     "rebal_as_of": "20261204",
     "capital": 320000.0,
     "max_single_pct": 15.0,
@@ -50,7 +50,7 @@
         "shares": 10600,
         "amount": 45580.0,
         "target_weight_pct": 14.29,
-        "drifted_weight_pct": 14.0771,
+        "drifted_weight_pct": 13.826,
         "pe": 5.55,
         "pe_3y_chg_pct": 25.0,
         "dv": 4.86,
@@ -70,11 +70,11 @@
         "ts_code": "000538.SZ",
         "name": "云南白药",
         "industry": "医药生物",
-        "close": 57.81,
+        "close": 58.54,
         "shares": 800,
         "amount": 44832.0,
         "target_weight_pct": 14.29,
-        "drifted_weight_pct": 14.5217,
+        "drifted_weight_pct": 14.4428,
         "pe": 19.23,
         "pe_3y_chg_pct": 3.6,
         "dv": 4.68,
@@ -94,11 +94,11 @@
         "ts_code": "600036.SH",
         "name": "招商银行",
         "industry": "银行",
-        "close": 42.78,
+        "close": 44.09,
         "shares": 1000,
         "amount": 42180.0,
         "target_weight_pct": 14.29,
-        "drifted_weight_pct": 14.2773,
+        "drifted_weight_pct": 14.4521,
         "pe": 6.96,
         "pe_3y_chg_pct": 46.9,
         "dv": 4.78,
@@ -118,11 +118,11 @@
         "ts_code": "601128.SH",
         "name": "常熟银行",
         "industry": "银行",
-        "close": 6.19,
+        "close": 6.21,
         "shares": 7300,
         "amount": 45479.0,
         "target_weight_pct": 14.29,
-        "drifted_weight_pct": 13.9867,
+        "drifted_weight_pct": 13.7816,
         "pe": 5.06,
         "pe_3y_chg_pct": -13.0,
         "dv": 3.84,
@@ -142,11 +142,11 @@
         "ts_code": "000423.SZ",
         "name": "东阿阿胶",
         "industry": "医药生物",
-        "close": 53.43,
+        "close": 54.7,
         "shares": 900,
         "amount": 47052.0,
         "target_weight_pct": 14.29,
-        "drifted_weight_pct": 14.3867,
+        "drifted_weight_pct": 14.466,
         "pe": 18.64,
         "pe_3y_chg_pct": -40.2,
         "dv": 5.33,
@@ -166,11 +166,11 @@
         "ts_code": "600901.SH",
         "name": "江苏金租",
         "industry": "非银金融",
-        "close": 7.92,
+        "close": 7.91,
         "shares": 5700,
         "amount": 45600.0,
         "target_weight_pct": 14.29,
-        "drifted_weight_pct": 14.1847,
+        "drifted_weight_pct": 13.9141,
         "pe": 13.27,
         "pe_3y_chg_pct": 62.7,
         "dv": 3.75,
@@ -190,11 +190,11 @@
         "ts_code": "600323.SH",
         "name": "瀚蓝环境",
         "industry": "环保",
-        "close": 33.68,
+        "close": 35.59,
         "shares": 1400,
         "amount": 45570.0,
         "target_weight_pct": 14.29,
-        "drifted_weight_pct": 14.5658,
+        "drifted_weight_pct": 15.1173,
         "pe": 11.99,
         "pe_3y_chg_pct": 25.2,
         "dv": 3.32,
@@ -902,7 +902,8 @@
       "2026-11-27",
       "2026-12-04",
       "2026-12-11",
-      "2026-12-18"
+      "2026-12-18",
+      "2026-12-25"
     ],
     "values": [
       1.0083,
@@ -1587,7 +1588,8 @@
       5.3939,
       5.4221,
       5.4484,
-      5.466
+      5.466,
+      5.4912
     ]
   },
   "defense": {
@@ -2274,7 +2276,8 @@
       "2026-11-27",
       "2026-12-04",
       "2026-12-11",
-      "2026-12-18"
+      "2026-12-18",
+      "2026-12-25"
     ],
     "ratios": [
       35.0,
@@ -2959,7 +2962,8 @@
       55.9,
       71.4,
       71.7,
-      72.8
+      72.8,
+      72.5
     ]
   },
   "holdings_history": {
@@ -3646,7 +3650,8 @@
       "2026-11-27",
       "2026-12-04",
       "2026-12-11",
-      "2026-12-18"
+      "2026-12-18",
+      "2026-12-25"
     ],
     "etfs": [
       "纳指ETF",
@@ -4340,6 +4345,7 @@
         5.5,
         3.4,
         3.4,
+        3.4,
         3.4
       ],
       "中证500ETF": [
@@ -5005,6 +5011,7 @@
         17.9,
         18.5,
         15.6,
+        0.0,
         0.0,
         0.0,
         0.0,
@@ -5710,6 +5717,7 @@
         22.0,
         15.1,
         15.1,
+        15.1,
         15.1
       ],
       "红利低波ETF": [
@@ -6303,6 +6311,7 @@
         16.0,
         16.0,
         16.0,
+        32.0,
         32.0,
         32.0,
         32.0,
@@ -7080,6 +7089,7 @@
         23.9,
         39.4,
         39.4,
+        39.4,
         39.4
       ],
       "货基ETF": [
@@ -7763,6 +7773,7 @@
         17.2,
         17.2,
         16.6,
+        10.2,
         10.2,
         10.2,
         10.2
@@ -8453,7 +8464,8 @@
       "2026-11-27",
       "2026-12-04",
       "2026-12-11",
-      "2026-12-18"
+      "2026-12-18",
+      "2026-12-25"
     ],
     "ratios": [
       0.17,
@@ -9138,7 +9150,8 @@
       3.15,
       2.54,
       1.37,
-      1.22
+      1.22,
+      1.28
     ]
   },
   "holdings": [
@@ -9177,7 +9190,7 @@
     "next_holdings": [
       {
         "name": "纳指ETF",
-        "weight": 3.1,
+        "weight": 2.5,
         "category": "进攻"
       },
       {
@@ -9187,7 +9200,7 @@
       },
       {
         "name": "黄金ETF",
-        "weight": 15.3,
+        "weight": 13.1,
         "category": "进攻"
       },
       {
@@ -9197,21 +9210,21 @@
       },
       {
         "name": "国债ETF",
-        "weight": 40.5,
+        "weight": 45.0,
         "category": "防御"
       },
       {
         "name": "货基ETF",
-        "weight": 9.2,
+        "weight": 7.4,
         "category": "防御"
       }
     ],
-    "this_signal": "2026-12-11",
-    "this_exec": "2026-12-14",
-    "next_signal": "2026-12-18",
-    "next_exec": "2026-12-21",
-    "do_rebalance": false,
-    "max_chg_pct": 1.1,
+    "this_signal": "2026-12-18",
+    "this_exec": "2026-12-21",
+    "next_signal": "2026-12-25",
+    "next_exec": "2026-12-28",
+    "do_rebalance": true,
+    "max_chg_pct": 5.6,
     "rebal_thresh_pct": 2.5
   },
   "annual_returns": [
@@ -9282,64 +9295,64 @@
     },
     {
       "year": 2026,
-      "return": 9.7,
-      "avg_defense": 63.5
+      "return": 10.2,
+      "avg_defense": 63.7
     }
   ],
   "etf_stats": [
     {
       "name": "纳指ETF",
       "avg_weight": 15.1,
-      "held_weeks": 509,
-      "held_pct": 74.5
+      "held_weeks": 510,
+      "held_pct": 74.6
     },
     {
       "name": "中证500ETF",
-      "avg_weight": 7.9,
+      "avg_weight": 7.8,
       "held_weeks": 286,
-      "held_pct": 41.9
+      "held_pct": 41.8
     },
     {
       "name": "黄金ETF",
       "avg_weight": 22.5,
-      "held_weeks": 569,
+      "held_weeks": 570,
       "held_pct": 83.3
     },
     {
       "name": "红利低波ETF",
-      "avg_weight": 26.0,
-      "held_weeks": 668,
+      "avg_weight": 26.1,
+      "held_weeks": 669,
       "held_pct": 97.8
     },
     {
       "name": "国债ETF",
       "avg_weight": 23.3,
-      "held_weeks": 683,
+      "held_weeks": 684,
       "held_pct": 100.0
     },
     {
       "name": "货基ETF",
       "avg_weight": 5.1,
-      "held_weeks": 267,
-      "held_pct": 39.1
+      "held_weeks": 268,
+      "held_pct": 39.2
     }
   ],
   "recent_ytd": {
     "start": "2026-01-09",
-    "end": "2026-12-18",
-    "return": 9.71,
+    "end": "2026-12-25",
+    "return": 10.21,
     "max_drawdown": 6.83
   },
   "recent_year1": {
-    "start": "2025-12-19",
-    "end": "2026-12-18",
-    "return": 9.88,
+    "start": "2025-12-26",
+    "end": "2026-12-25",
+    "return": 9.79,
     "max_drawdown": 6.83
   },
   "recent_month3": {
-    "start": "2026-09-18",
-    "end": "2026-12-18",
-    "return": 0.71,
+    "start": "2026-09-30",
+    "end": "2026-12-25",
+    "return": 1.17,
     "max_drawdown": 3.15
   },
   "params": {
